@@ -1,6 +1,7 @@
 let debugEnabled = false;
 let consoleFilterInstalled = false;
 const origConsoleLog = console.log.bind(console);
+const origConsoleError = console.error.bind(console);
 
 function isFlexLibraryNoise(args)
 {
@@ -8,6 +9,7 @@ function isFlexLibraryNoise(args)
         return false;
     const s = String(args[0]);
     // flexradio-js always console.logs (their log_debug is also console.log)
+    // connection errors use console.error (`Radio[…].connection.on('error')`)
     if(!/^Radio\[/.test(s) && !/^DiscoveryListener::/.test(s))
         return false;
     // Always drop high-volume command dumps; other Radio lines only when Debug is on
@@ -26,6 +28,12 @@ function installConsoleFilter()
         if(isFlexLibraryNoise(arguments))
             return;
         return origConsoleLog.apply(console, arguments);
+    };
+    console.error = function()
+    {
+        if(isFlexLibraryNoise(arguments))
+            return;
+        return origConsoleError.apply(console, arguments);
     };
 }
 

@@ -29,6 +29,8 @@ class xxFlexRadio extends Radio{
         this.discoveryByHandle = {}; // normalized handle -> { ip, host, program, station }
  
         this.on('connected', function() {
+            this.everConnected = true;
+            this.reconnectLogAt = 0;
             log.info('connected to radio');
             this.MasterEmitter.emit("connected");
             setTimeout(() => { 
@@ -77,6 +79,8 @@ class xxFlexRadio extends Radio{
         this.IsInit = false;
         this.initTemp = [];
         this.pendingGuiResync = false;
+        this.everConnected = false;
+        this.reconnectLogAt = 0;
 
         // UDP discovery binds port 4992 (same as SmartSDR/AetherSDR). On some Windows 10
         // setups that steals/breaks the GUI's discovery socket and the GUI window closes
@@ -124,14 +128,13 @@ class xxFlexRadio extends Radio{
         });
                 
         this.on('error', function(error) {
-            log.error("Error: "+error.error+" - Trying to reconnect!");
+            this.logReconnect("Error: " + (error && error.error !== undefined ? error.error : error) + " — retrying Flex connect…");
             setTimeout(() => this.connect(), 3000);
-
             this.MasterEmitter.emit("error");
         });
 
         this.on('close', function() {
-            log.warn("Closed!");
+            this.logReconnect("Flex connection closed — retrying…");
             setTimeout(() => this.connect(), 3000);
             this.MasterEmitter.emit("error");
         });
@@ -141,6 +144,22 @@ class xxFlexRadio extends Radio{
         this.fire("sub slice all");
         this.fire("sub pan all");
         this.fire("sub radio all");
+    }
+
+    // Throttle reconnect chatter so config-only starts stay readable
+    logReconnect(msg)
+    {
+        const now = Date.now();
+        if(this.reconnectLogAt && (now - this.reconnectLogAt) < 30000)
+        {
+            log.debug(msg);
+            return;
+        }
+        this.reconnectLogAt = now;
+        if(this.everConnected)
+            log.warn(msg);
+        else
+            log.warn(msg + " (no Flex yet — browser config editor still works)");
     }
 
     startDiscoveryListener()

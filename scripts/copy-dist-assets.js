@@ -1,6 +1,7 @@
 /**
  * Copy editable runtime files next to the pkg EXE.
  * Config/Excel stay outside the binary so users can edit them.
+ * Also copies xxHercules.exe to the project root for local runs.
  */
 const fs = require("fs");
 const path = require("path");
@@ -29,3 +30,13 @@ if(!fs.existsSync(dist))
 
 copyDir(path.join(root, "public"), path.join(dist, "public"));
 console.log("Copied public/ → dist/public/");
+
+const distExe = path.join(dist, "xxHercules.exe");
+const rootExe = path.join(root, "xxHercules.exe");
+if(!fs.existsSync(distExe))
+{
+    console.error("dist/xxHercules.exe missing — run pkg first");
+    process.exit(1);
+}
+fs.copyFileSync(distExe, rootExe);
+console.log("Copied dist/xxHercules.exe → xxHercules.exe (project root)");

@@ -126,6 +126,9 @@ class djcontrollerstarlight extends controller {
 
     switchLed(element)
     {
+        if(!this.MidiOk || !this.Output)
+            return;
+
         let resultLed = {};
 
         resultLed.channel = element.Channel;
@@ -184,12 +187,15 @@ class djcontrollerstarlight extends controller {
 
     handelBaseColor(id, col)
     {
-        let res = this[this.CurrentLayerName].findIndex((elm) => elm.Id == id);        
-        
+        if(!this.MidiOk || !this.Output)
+            return;
+
+        let res = this[this.CurrentLayerName].findIndex((elm) => elm.Id == id);
+
         try
         {
             this[this.CurrentLayerName][res].State = col;
-            this.Output.send("noteon", {channel: this[this.CurrentLayerName][res].Channel, note: this[this.CurrentLayerName][res].Controller, velocity: this[this.CurrentLayerName][res].State});    
+            this.Output.send("noteon", {channel: this[this.CurrentLayerName][res].Channel, note: this[this.CurrentLayerName][res].Controller, velocity: this[this.CurrentLayerName][res].State});
         }
         catch(err)
         {

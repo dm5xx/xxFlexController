@@ -10,7 +10,8 @@
     "build:exe": "pkg . --output dist/xxHercules.exe && node scripts/copy-dist-assets.js && node scripts/zip-dist.js",
     "prebuild": "npm run test:hw",
     "build": "node scripts/run-build.js",
-    "build:upversion": "node scripts/run-build.js --upversion",
+    "build:upversion": "node scripts/run-build.js",
+
     "docs:manual": "python scripts/gen-newmanual-pdf-config.py && npx --yes md-to-pdf public/newmanual.md --config-file public/newmanual.pdf-config.js --basedir public",
     "docs:screens": "node scripts/capture-editor-screens.js",
     "test": "node --test ./test/flexdominator.test.js ./test/configeditor-api.test.js ./test/bump-overlay-build.test.js ./test/run-build.test.js",

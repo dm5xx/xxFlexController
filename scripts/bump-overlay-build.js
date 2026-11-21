@@ -1,7 +1,7 @@
 /**
- * Bump OverlayText build id in public/global.json.
- * Format: yyyymmddxx (e.g. Build 2026102501)
- * Same calendar day → xx+1; new day → today's yyyymmdd + 01.
+ * Update OverlayText in public/global.json.
+ * - Build id: yyyymmddxx (e.g. Build 2026102501) — same day → xx+1; new day → today+01
+ * - Product Version (e.g. Version 1.5): only when explicitly passed
  */
 const fs = require("fs");
 const path = require("path");
@@ -10,6 +10,7 @@ const GLOBAL_PATH = path.join(__dirname, "..", "public", "global.json");
 /** Prefer "Build 2026102501"; fallback: any 10-digit 20yymmddxx */
 const BUILD_RE = /\bBuild\s+(\d{10})\b/i;
 const BARE_RE = /\b(20\d{8})\b/;
+const VERSION_RE = /\bVersion\s+(\d+(?:\.\d+)*)\b/i;
 
 function todayYyyymmdd(d)
 {
@@ -75,12 +76,64 @@ function applyBump(overlayText, now)
     };
 }
 
+function normalizeProductVersion(ver)
+{
+    if(ver == null)
+        return null;
+    const s = String(ver).trim();
+    if(!s)
+        return null;
+    if(!/^\d+(?:\.\d+)*$/.test(s))
+        throw new Error("Invalid product version (use e.g. 1.5 or 1.6.0): " + s);
+    return s;
+}
+
+function applyProductVersion(overlayText, version)
+{
+    const ver = normalizeProductVersion(version);
+    if(!ver)
+        return { text: typeof overlayText === "string" ? overlayText : "", oldVersion: null, newVersion: null };
+
+    const text = typeof overlayText === "string" ? overlayText : "";
+    const m = text.match(VERSION_RE);
+    if(m)
+    {
+        const next = text.slice(0, m.index) + "Version " + ver + text.slice(m.index + m[0].length);
+        return { text: next, oldVersion: m[1], newVersion: ver };
+    }
+
+    // Insert before "Build …" when present, else append
+    const build = text.match(BUILD_RE);
+    if(build)
+    {
+        const before = text.slice(0, build.index).replace(/\s+$/, "");
+        const after = text.slice(build.index);
+        const sep = before.length ? " " : "";
+        return {
+            text: before + sep + "Version " + ver + " " + after,
+            oldVersion: null,
+            newVersion: ver
+        };
+    }
+
+    const sep = text.length && !/\s$/.test(text) ? " " : "";
+    return {
+        text: text + sep + "Version " + ver,
+        oldVersion: null,
+        newVersion: ver
+    };
+}
+
 function bumpOverlayBuild(options)
 {
     const opts = options || {};
     const filePath = opts.filePath || GLOBAL_PATH;
     const now = opts.now || new Date();
     const dryRun = opts.dryRun === true;
+    const doBuildBump = opts.bumpBuild !== false;
+    const productVersion = opts.productVersion != null
+        ? opts.productVersion
+        : (opts.version != null ? opts.version : null);
 
     if(!fs.existsSync(filePath))
         throw new Error("Missing " + filePath);
@@ -90,17 +143,40 @@ function bumpOverlayBuild(options)
     if(typeof data.OverlayText !== "string")
         data.OverlayText = "";
 
-    const result = applyBump(data.OverlayText, now);
-    data.OverlayText = result.text;
+    let text = data.OverlayText;
+    let oldId = null;
+    let newId = null;
+    let oldVersion = null;
+    let newVersion = null;
+
+    if(doBuildBump)
+    {
+        const result = applyBump(text, now);
+        text = result.text;
+        oldId = result.oldId;
+        newId = result.newId;
+    }
+
+    if(productVersion != null && String(productVersion).trim() !== "")
+    {
+        const vr = applyProductVersion(text, productVersion);
+        text = vr.text;
+        oldVersion = vr.oldVersion;
+        newVersion = vr.newVersion;
+    }
+
+    data.OverlayText = text;
 
     if(!dryRun)
         fs.writeFileSync(filePath, JSON.stringify(data, null, 4) + "\n", "utf8");
 
     return {
         filePath,
-        oldId: result.oldId,
-        newId: result.newId,
-        overlayText: result.text
+        oldId,
+        newId,
+        oldVersion,
+        newVersion,
+        overlayText: text
     };
 }
 
@@ -108,8 +184,29 @@ if(require.main === module)
 {
     try
     {
-        const r = bumpOverlayBuild();
-        console.log("Overlay build: " + (r.oldId || "(none)") + " → " + r.newId);
+        const argv = process.argv.slice(2);
+        let productVersion = null;
+        let bumpBuild = true;
+        for(let i = 0; i < argv.length; i++)
+        {
+            const a = argv[i];
+            if(a === "--no-bump")
+                bumpBuild = false;
+            else if(a.startsWith("--version="))
+                productVersion = a.slice("--version=".length);
+            else if(a.startsWith("--set-version="))
+                productVersion = a.slice("--set-version=".length);
+            else if((a === "--version" || a === "--set-version") && argv[i + 1])
+            {
+                productVersion = argv[i + 1];
+                i++;
+            }
+        }
+        const r = bumpOverlayBuild({ bumpBuild, productVersion });
+        if(r.newId)
+            console.log("Overlay build: " + (r.oldId || "(none)") + " → " + r.newId);
+        if(r.newVersion)
+            console.log("Overlay version: " + (r.oldVersion || "(none)") + " → " + r.newVersion);
         console.log("OverlayText: " + r.overlayText);
     }
     catch(err)
@@ -124,6 +221,8 @@ module.exports = {
     nextBuildId,
     findBuildId,
     applyBump,
+    applyProductVersion,
+    normalizeProductVersion,
     bumpOverlayBuild,
     GLOBAL_PATH
 };

@@ -200,8 +200,10 @@ Kein Portforwarding der Flex-API ins Internet — Remote nur über VPN (z. B. 
 
 | Befehl | Beispiel-Effekt |
 |--------|-----------------|
-| `npm run build:upversion` | `Build 2026102505` → `2026102506` (gleicher Tag) bzw. neuer Tag → `yyyymmdd01` |
-| `npm run build` | EXE/ZIP ohne Nummern-Bump |
+| `npm run build` | immer: `Build …` hochzählen, dann EXE in `dist/` + Projektroot + `rh.zip` |
+| `npm run build -- --version=1.6` | wie oben + Produkt-`Version` setzen (Build wird trotzdem erhöht) |
+| `npm run build -- --no-bump` | nur packen; optional trotzdem `--version=…` |
+| `npm run build:upversion` | Alias von `build` (Kompatibilität) |
 
 ---
 
@@ -266,7 +268,8 @@ Bei `JsonEditor: true` (Standard in `global.json`) öffnet Hercules automatisch 
 | Element | Beispiel | Bedeutung |
 |---------|----------|-----------|
 | URL | `http://127.0.0.1:5555/` | nur von diesem PC erreichbar |
-| Nur Editor | `xxHercules.exe --editor` | UI ohne MIDI/Radio (optional) |
+| Nur Editor | `xxHercules.exe --editor` | UI ohne MIDI/Radio |
+| Normalstart ohne Hardware | `xxHercules.exe` / `npm start` | Editor öffnet trotzdem; MIDI/Flex werden soft übersprungen (Warnung in der Konsole) — nach Config-Änderung App mit Starlight + Flex neu starten |
 | Overlay | Text aus `OverlayText` | erscheint kurz beim Öffnen; Klick schließt |
 | Tab schließen | Browser-Fenster zu | **beendet Hercules nicht** — die Konsolen-EXE läuft weiter |
 
@@ -371,8 +374,9 @@ Reihenfolge wie im Programm (von links nach rechts):
 
 | Befehl | Beispiel-Zweck |
 |--------|----------------|
-| `npm run build` | erzeugt Paket inkl. `public/` + EXE → `rh.zip` |
-| `npm run build:upversion` | wie build, plus Build-Nr. in `OverlayText` |
+| `npm run build` | Build-Nr. + EXE (`dist/` + Root) + `public/` → `rh.zip` |
+| `npm run build -- --version=1.6` | zusätzlich Produkt-Version setzen |
+| `npm run build -- --no-bump` | packen ohne Build-Bump |
 | `npm test` | Unit-/API-Tests ohne Hardware |
 | `npm run test:hw` | MIDI-Liste + Flex-TCP |
 | `npm run test:flex` | Live VFO/Mode/… am Radio |

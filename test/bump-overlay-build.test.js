@@ -3,7 +3,8 @@ const assert = require("node:assert/strict");
 const {
     todayYyyymmdd,
     nextBuildId,
-    applyBump
+    applyBump,
+    applyProductVersion
 } = require("../scripts/bump-overlay-build.js");
 
 describe("overlay build bump yyyymmddxx", () =>
@@ -50,5 +51,20 @@ describe("overlay build bump yyyymmddxx", () =>
         assert.equal(r.oldId, null);
         assert.equal(r.newId, "2026102501");
         assert.equal(r.text, "Hercules Build 2026102501");
+    });
+
+    it("applyProductVersion replaces Version token", () =>
+    {
+        const r = applyProductVersion("Hercules Version 1.5 Build 2026102501", "1.6");
+        assert.equal(r.oldVersion, "1.5");
+        assert.equal(r.newVersion, "1.6");
+        assert.equal(r.text, "Hercules Version 1.6 Build 2026102501");
+    });
+
+    it("applyProductVersion inserts before Build when Version absent", () =>
+    {
+        const r = applyProductVersion("Hercules Build 2026102501", "1.6");
+        assert.equal(r.oldVersion, null);
+        assert.equal(r.text, "Hercules Version 1.6 Build 2026102501");
     });
 });

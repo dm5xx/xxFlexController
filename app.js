@@ -110,20 +110,6 @@ else {
 const masterEmitter = new EventEmitter();
 const flexDominator = new FlexDominator(masterEmitter, defaults);
 
-var xxFlex;
-var controller;
-try
-{
-    xxFlex = new xxFlexRadio(Config, defaults, masterEmitter);
-    controller = new Controller(Config, masterEmitter, configdir);
-}
-catch(err)
-{
-    log.error("Failed to start radio/MIDI");
-    crashguard.holdOpen(err);
-    return;
-}
-
 Global.InConfigMode = false;
 Global.Layer = 0;
 
@@ -133,6 +119,7 @@ log.info(Global.OverlayText && String(Global.OverlayText).trim()
 if(Global.Debug)
     log.info("Debug logging enabled");
 
+// Browser editor first — works even without MIDI controller or Flex online
 if(Global.JsonEditor)
 {
     require("./configeditor.js").start({
@@ -144,6 +131,48 @@ if(Global.JsonEditor)
 else
     log.info("JSON config editor off (set JsonEditor true in public/global.json to enable)");
 
+var xxFlex = null;
+var controller = null;
+
+try
+{
+    xxFlex = new xxFlexRadio(Config, defaults, masterEmitter);
+}
+catch(err)
+{
+    log.warn("FlexRadio init failed — editor still available: " + (err && err.message ? err.message : err));
+    xxFlex = null;
+}
+
+try
+{
+    controller = new Controller(Config, masterEmitter, configdir);
+}
+catch(err)
+{
+    log.warn("MIDI controller init failed — editor still available: " + (err && err.message ? err.message : err));
+    controller = null;
+}
+
+if(!xxFlex || !controller || (controller && controller.MidiOk === false))
+{
+    log.warn("Running without full hardware. Edit configs in the browser, then restart with Starlight + Flex/GUI available.");
+}
+
+function withController(fn)
+{
+    if(!controller)
+        return;
+    try { fn(controller); } catch(e) { log.debug(e); }
+}
+
+function withFlex(fn)
+{
+    if(!xxFlex)
+        return;
+    try { fn(xxFlex); } catch(e) { log.debug(e); }
+}
+
 masterEmitter.on("ce", function (elm)
 {
     try
@@ -152,7 +181,7 @@ masterEmitter.on("ce", function (elm)
         {
             if(flexDominator[elm.MappedTo]=== undefined)
                 log.debug("Key "+elm.Id+" not mapped to function");
-            else
+            else if(xxFlex)
                 xxFlex.fire(flexDominator[elm.MappedTo](elm, xxFlex));
         }
         else
@@ -164,11 +193,11 @@ masterEmitter.on("ce", function (elm)
                     break;
                 case "7|1":
                     switchToConfig(2, elm);
-                    break;                
+                    break;
                 case "7|2":
                     switchToConfig(3, elm);
                     break;
-                
+
                 case "7|3":
                     switchToConfig(4, elm);
                     break;
@@ -180,11 +209,11 @@ masterEmitter.on("ce", function (elm)
                 case "7|17":
                     switchToConfig(6, elm);
                     break;
-                    
+
                 case "7|18":
                     switchToConfig(7, elm);
                     break;
-                    
+
                 case "7|19":
                     switchToConfig(8, elm);
                     break;
@@ -199,62 +228,62 @@ masterEmitter.on("ce", function (elm)
 
     // 3 is handled as a basefunctionality in djcontroller class
     if(elm.BtnTyp == 2)
-    {
-        setTimeout(() => controller.switchLedOff(elm.Id), 500);
-    }
+        setTimeout(() => withController((c) => c.switchLedOff(elm.Id)), 500);
     else if(elm.BtnTyp == 4)
-    {
-        setTimeout(() => controller.setElementandLedOff(elm.Id), 500);
-    }
+        setTimeout(() => withController((c) => c.setElementandLedOff(elm.Id)), 500);
 });
 
 masterEmitter.on("ct", function (freq)
 {
-        xxFlex.fire("display pan s "+ xxFlex.DisplayPan.StreamId + " center="+freq);
+    withFlex((fx) => fx.fire("display pan s "+ fx.DisplayPan.StreamId + " center="+freq));
 });
 
 masterEmitter.on("cptt", function (sl, sli, sta)
 {
-    if(xxFlex["Slice"+sl].tx==0)
-        xxFlex.fire("slice s "+sli+" tx=1");
-    xxFlex.fire("xmit "+sta);
+    withFlex((fx) =>
+    {
+        if(fx["Slice"+sl] && fx["Slice"+sl].tx==0)
+            fx.fire("slice s "+sli+" tx=1");
+        fx.fire("xmit "+sta);
+    });
 });
 
 
 masterEmitter.on("def", function (freq, mod)
 {
-    xxFlex.fire("slice r "+xxFlex.SliceNumbs[0]);
-    xxFlex.fire("slice r "+xxFlex.SliceNumbs[1]);
-    xxFlex.SliceNumbs = [];
+    withFlex((fx) =>
+    {
+        fx.fire("slice r "+fx.SliceNumbs[0]);
+        fx.fire("slice r "+fx.SliceNumbs[1]);
+        fx.SliceNumbs = [];
 
-    xxFlex.fire("slice create freq="+(freq) +" ant=ANT1 mode="+mod);    
-    xxFlex.fire("slice create freq="+(freq+0.005) +" ant=ANT1 mode="+mod);
-    
-    xxFlex.fire("slice t 0 "+(freq+0.001));    
-    xxFlex.fire("slice t 1 "+(freq+0.006));
+        fx.fire("slice create freq="+(freq) +" ant=ANT1 mode="+mod);
+        fx.fire("slice create freq="+(freq+0.005) +" ant=ANT1 mode="+mod);
+
+        fx.fire("slice t 0 "+(freq+0.001));
+        fx.fire("slice t 1 "+(freq+0.006));
+    });
 });
 
 masterEmitter.on("con", function ()
 {
     if(Global.InConfigMode)
-    {
         Global.InConfigMode = false;
-    }
     else
     {
         Global.InConfigMode = true;
-        controller.switchLedPurple();
+        withController((c) => c.switchLedPurple());
     }
 });
 
 masterEmitter.on("connected", function ()
 {
-    controller.switchLedGreen();
+    withController((c) => c.switchLedGreen());
 });
 
 masterEmitter.on("error", function ()
 {
-    controller.switchLedRed();
+    withController((c) => c.switchLedRed());
 });
 
 masterEmitter.on("responseList", function (item)
@@ -270,7 +299,7 @@ masterEmitter.on("tgl", function (elm)
         if(elm.State==0)
         {
             elm.State = 1;
-            controller.switchLed(elm);            
+            withController((c) => c.switchLed(elm));
         }
     }
     else
@@ -279,87 +308,83 @@ masterEmitter.on("tgl", function (elm)
         if(elm.State==1)
         {
             elm.State = 0;
-            controller.switchLed(elm);            
+            withController((c) => c.switchLed(elm));
         }
     }
-    controller.setCurrentLayer(Global.Layer);
+    withController((c) => c.setCurrentLayer(Global.Layer));
 });
 
 var wasSingle = false;
 
 masterEmitter.on("fadeSO2R", function (flx, mode, a, b)
 {
-    if(mode < 2)
+    withFlex((fx) =>
     {
-        wasSingle = true;
-        xxFlex.fire("audio client "+ flx.client_handle + " slice "+ a +" pan 50");
-        xxFlex.fire("audio client "+ flx.client_handle + " slice "+ b +" pan 50");
-    
-        if(mode==0)
+        if(mode < 2)
         {
-    
-            xxFlex.fire("audio client "+ flx.client_handle + " slice "+ a +" mute 0");
-            xxFlex.fire("audio client "+ flx.client_handle + " slice "+ b +" mute 1");
-            return;
-        }
-        else if(mode=1)
-        {
-            xxFlex.fire("audio client "+ flx.client_handle + " slice "+ a +" mute 1");
-            xxFlex.fire("audio client "+ flx.client_handle + " slice "+ b +" mute 0");
-            return;
-        }    
-    }
-    else
-    {
-        if(wasSingle==true)
-        {
-            xxFlex.fire("audio client "+ flx.client_handle + " slice "+ a +" mute 0");
-            xxFlex.fire("audio client "+ flx.client_handle + " slice "+ b +" mute 0");
+            wasSingle = true;
+            fx.fire("audio client "+ flx.client_handle + " slice "+ a +" pan 50");
+            fx.fire("audio client "+ flx.client_handle + " slice "+ b +" pan 50");
 
-            xxFlex.fire("audio client "+ flx.client_handle + " slice "+ a +" pan 0");
-            xxFlex.fire("audio client "+ flx.client_handle + " slice "+ b +" pan 100");
-            wasSingle =false;
+            if(mode==0)
+            {
+                fx.fire("audio client "+ flx.client_handle + " slice "+ a +" mute 0");
+                fx.fire("audio client "+ flx.client_handle + " slice "+ b +" mute 1");
+                return;
+            }
+            else if(mode==1)
+            {
+                fx.fire("audio client "+ flx.client_handle + " slice "+ a +" mute 1");
+                fx.fire("audio client "+ flx.client_handle + " slice "+ b +" mute 0");
+                return;
+            }
         }
-        return;
-    }
+        else if(wasSingle==true)
+        {
+            fx.fire("audio client "+ flx.client_handle + " slice "+ a +" mute 0");
+            fx.fire("audio client "+ flx.client_handle + " slice "+ b +" mute 0");
+
+            fx.fire("audio client "+ flx.client_handle + " slice "+ a +" pan 0");
+            fx.fire("audio client "+ flx.client_handle + " slice "+ b +" pan 100");
+            wasSingle = false;
+        }
+    });
 });
 
 masterEmitter.on("fadeSO2RMix", function (flx, mode, a, b)
 {
-    if(mode < 2)
+    withFlex((fx) =>
     {
-        wasSingle = true;
-        xxFlex.fire("audio client "+ flx.client_handle + " slice "+ a +" pan 50");
-        xxFlex.fire("audio client "+ flx.client_handle + " slice "+ b +" pan 50");
-    
-        if(mode==0)
+        if(mode < 2)
         {
-    
-            xxFlex.fire("audio client "+ flx.client_handle + " slice "+ a +" mute 0");
-            xxFlex.fire("audio client "+ flx.client_handle + " slice "+ b +" mute 1");
-            return;
-        }
-        else if(mode=1)
-        {
-            xxFlex.fire("audio client "+ flx.client_handle + " slice "+ a +" mute 1");
-            xxFlex.fire("audio client "+ flx.client_handle + " slice "+ b +" mute 0");
-            return;
-        }    
-    }
-    else
-    {
-        if(wasSingle==true)
-        {
-            xxFlex.fire("audio client "+ flx.client_handle + " slice "+ a +" mute 0");
-            xxFlex.fire("audio client "+ flx.client_handle + " slice "+ b +" mute 0");
+            wasSingle = true;
+            fx.fire("audio client "+ flx.client_handle + " slice "+ a +" pan 50");
+            fx.fire("audio client "+ flx.client_handle + " slice "+ b +" pan 50");
 
-            xxFlex.fire("audio client "+ flx.client_handle + " slice "+ a +" pan 30");
-            xxFlex.fire("audio client "+ flx.client_handle + " slice "+ b +" pan 70");
+            if(mode==0)
+            {
+                fx.fire("audio client "+ flx.client_handle + " slice "+ a +" mute 0");
+                fx.fire("audio client "+ flx.client_handle + " slice "+ b +" mute 1");
+                return;
+            }
+            else if(mode==1)
+            {
+                fx.fire("audio client "+ flx.client_handle + " slice "+ a +" mute 1");
+                fx.fire("audio client "+ flx.client_handle + " slice "+ b +" mute 0");
+                return;
+            }
+        }
+        else if(wasSingle==true)
+        {
+            fx.fire("audio client "+ flx.client_handle + " slice "+ a +" mute 0");
+            fx.fire("audio client "+ flx.client_handle + " slice "+ b +" mute 0");
+
+            fx.fire("audio client "+ flx.client_handle + " slice "+ a +" pan 30");
+            fx.fire("audio client "+ flx.client_handle + " slice "+ b +" pan 70");
 
             wasSingle = false;
         }
-        return;
-    }
+    });
 });
 
 function switchToConfig(nr, elm)
@@ -369,21 +394,23 @@ function switchToConfig(nr, elm)
 
     log.info("Switching to config "+nr);
 
-    xxFlex.disconnect();
-    controller.closePorts();
+    withFlex((fx) => fx.disconnect());
+    withController((c) => c.closePorts());
 
     Config = loadConfigJson(path.join(configdir, "config"+nr+".json"));
     if(Config.JogCoolDown === undefined)
         Config.JogCoolDown = 100;
 
     log.info("I am controlling Flex @ "+Config.FlexIP+" now");
-    
+
     setTimeout((elm, em) => {
-        xxFlex = new xxFlexRadio(Config, defaults, em);
-        controller = new Controller(Config, em, configdir);
+        try { xxFlex = new xxFlexRadio(Config, defaults, em); }
+        catch(err) { log.warn("Flex init after config switch failed: " + err.message); xxFlex = null; }
+        try { controller = new Controller(Config, em, configdir); }
+        catch(err) { log.warn("MIDI init after config switch failed: " + err.message); controller = null; }
         Global.InConfigMode = false;
         setTimeout(() => {
-            controller.switchLedOff(elm.Id);
+            withController((c) => c.switchLedOff(elm.Id));
         },3000);
     }, 1000, elm, masterEmitter);
 

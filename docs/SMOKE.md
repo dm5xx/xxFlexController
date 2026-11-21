@@ -7,15 +7,17 @@ Run before shipping `rh.zip` / tagging a release.
 - [ ] `npm test` passes (unit/API, no hardware)
 - [ ] `npm run test:hw` — MIDI listed + Flex TCP (also runs automatically as `prebuild`)
 - [ ] `npm run test:flex` — optional live VFO/mode/filter/volume/RIT/XIT/RXANT/panBW/PTT vs Flex status (manual; needs GUI)
-- [ ] `npm run build` succeeds (release: `npm run build:upversion` bumps OverlayText Build yyyymmddxx)
+- [ ] `npm run build` succeeds (bumps OverlayText Build `yyyymmddxx`, packs `rh.zip`, copies root `xxHercules.exe`)
 - [ ] `rh.zip` contains `xxHercules.exe` and `public/` (configs, `hercules.xlsx`, assets)
-- [ ] Overlay / `public/global.json` shows expected Build id after `build:upversion`
+- [ ] Project root also has `xxHercules.exe` after build
+- [ ] Overlay / `public/global.json` shows new Build id; Version only changes with `npm run build -- --version=x.y`
 
 ## App start / browser UI
 
 From `dist/` (or project root with `npm start`):
 
 - [ ] Console window stays visible (foreground)
+- [ ] Without Starlight/Flex: app still starts, warns, opens browser Configs (no fatal hold)
 - [ ] Browser opens on `JsonEditorPort` (default 5555)
 - [ ] Overlay shows `OverlayText`, dismisses after `OverlayTime` seconds (or click); empty `OverlayText` = no overlay
 - [ ] **Terminal** tab shows live log lines (connect / GUI bind messages)

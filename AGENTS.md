@@ -21,12 +21,16 @@ npm start
 # Browser UI (Terminal + Configs): public/global.json → "JsonEditor": true (default)
 # Console stays visible; closing the browser tab does not exit the app
 # OverlayText / OverlayTime in global.json = startup overlay in the browser (empty text = off)
-# UI only: npm run editor  |  node app.js --editor  |  xxHercules.exe --editor
+# Without Starlight/Flex: normal start still opens the editor (MIDI/Flex soft-fail)
+# UI only (skip MIDI/Flex): npm run editor  |  node app.js --editor  |  xxHercules.exe --editor
 # → http://127.0.0.1:<JsonEditorPort>/  (default 5555) Terminal + Configs tabs
 
 # Windows EXE for distribution (pkg):
-npm run build              # → dist/ then rh.zip (zip root = xxHercules.exe + public/)
-npm run build:upversion    # same + bumps OverlayText "Build yyyymmddxx" (preferred)
+npm run build                 # bumps OverlayText Build yyyymmddxx → dist/ + rh.zip + root xxHercules.exe
+npm run build -- --version=1.6  # same + set product Version in OverlayText (Build still bumps)
+npm run build -- --no-bump    # package only (optional --version still applied)
+npm run build:upversion       # alias of build (compat)
+# Product Version is never auto-incremented — only via --version / --set-version
 # End users unzip rh.zip and run xxHercules.exe next to public/ (no "dist" folder in the zip)
 # Docs: public/newmanual.md|pdf  ·  rebuild PDF: npm run docs:manual
 # Config UI: xxHercules.exe --editor

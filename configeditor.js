@@ -722,6 +722,8 @@ button.restart:disabled { opacity: 0.5; cursor: default; }
           <h2 id="fileTitle">Select a file</h2>
           <div class="actions">
             <span class="toast" id="toast"></span>
+            <input type="file" id="importFile" accept=".json,application/json" hidden>
+            <button type="button" class="ghost" id="btnImport" title="Load an old JSON into the matching config form (Save to write)">Import…</button>
             <button type="button" class="ghost" id="btnReload" disabled>Reload</button>
             <button type="button" class="primary" id="btnSave" disabled>Save</button>
           </div>
@@ -907,6 +909,64 @@ async function openFile(name) {
   renderNav();
 }
 
+/** Map uploaded basename → whitelist file (config8.json, global.json, …). */
+function resolveImportTarget(fileName) {
+  const base = String(fileName || "").split(/[/\\\\]/).pop() || "";
+  const lower = base.toLowerCase();
+  const allowed = [
+    "global.json", "defaults.json",
+    "config1.json", "config2.json", "config3.json", "config4.json",
+    "config5.json", "config6.json", "config7.json", "config8.json"
+  ];
+  return allowed.includes(lower) ? lower : null;
+}
+
+function mergeImportedIntoCurrent(diskData, imported) {
+  const merged = Object.assign({}, diskData);
+  if(!imported || typeof imported !== "object" || Array.isArray(imported))
+    return merged;
+  Object.keys(merged).forEach((key) => {
+    if(Object.prototype.hasOwnProperty.call(imported, key))
+      merged[key] = imported[key];
+  });
+  return merged;
+}
+
+async function importJsonFromFile(file) {
+  if(!file) return;
+  const target = resolveImportTarget(file.name);
+  if(!target) {
+    toast("Filename must be global.json, defaults.json, or config1.json…config8.json", "err");
+    return;
+  }
+  if(!state.files.includes(target)) {
+    toast(target + " is not present under public/ — create it first", "err");
+    return;
+  }
+  let imported;
+  try {
+    imported = JSON.parse(await file.text());
+  } catch(err) {
+    toast("Invalid JSON: " + (err.message || err), "err");
+    return;
+  }
+  if(!imported || typeof imported !== "object" || Array.isArray(imported)) {
+    toast("JSON root must be an object", "err");
+    return;
+  }
+  state.configsLoaded = true;
+  setTab("configs");
+  await openFile(target);
+  const merged = mergeImportedIntoCurrent(state.data, imported);
+  state.data = merged;
+  state.fields = fieldsFromData(merged);
+  const editor = el("editor");
+  editor.className = "";
+  editor.innerHTML = "";
+  editor.appendChild(renderForm(merged));
+  toast("Imported into " + target + " — click Save to write.", "ok");
+}
+
 async function save() {
   if(!state.current) return;
   try {
@@ -995,6 +1055,17 @@ async function init() {
   renderNav();
   el("btnSave").addEventListener("click", save);
   el("btnReload").addEventListener("click", () => state.current && openFile(state.current));
+  el("btnImport").addEventListener("click", () => el("importFile").click());
+  el("importFile").addEventListener("change", async () => {
+    const input = el("importFile");
+    const file = input.files && input.files[0];
+    input.value = "";
+    try {
+      await importJsonFromFile(file);
+    } catch(err) {
+      toast(err.message || String(err), "err");
+    }
+  });
   el("btnRestart").addEventListener("click", restart);
   document.querySelectorAll(".menubar button").forEach((b) => {
     b.addEventListener("click", () => setTab(b.dataset.tab));
