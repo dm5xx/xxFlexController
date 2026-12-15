@@ -218,7 +218,12 @@ Beispiel `config1.json`:
   "MidimapFile": "hercules.xlsx",
   "WindowsMidiName": "DJControl Starlight",
   "StationName": "",
-  "JogCoolDown": 100
+  "JogCoolDown": 100,
+  "FlexDiscovery": false,
+  "GuiClientID": "",
+  "GuiProgram": "",
+  "SmartSDRClientID": "",
+  "AetherSDRClientID": ""
 }
 ```
 

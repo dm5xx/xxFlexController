@@ -20,19 +20,16 @@ alwaysApply: false
 | `WindowsMidiName`, `MidimapFile` | MIDI device + Excel map |
 | `StationName` | Optional; empty → computer name / auto from local GUI |
 | `JogCoolDown` | Min. ms between Jog (VFO) emits; default 100; `0` = no throttle |
-| `Debug` | `true` → verbose logs (MIDI, unmapped keys, init details); info/errors always shown |
+| `FlexDiscovery` | `false` = no UDP 4992. `true` binds UDP for `gui_client_ips` (Win10: can close a GUI that already owns the port) |
+| `GuiClientID` | Empty = auto-bind local GUI. A value pins that client and disables auto-switch |
+| `GuiProgram` | Empty = either local GUI. `"AetherSDR"` or `"SmartSDR"` if both run on this PC |
+| `SmartSDRClientID` / `AetherSDRClientID` | Optional allow-list; empty = unused |
 
-## MultiFlex (usually no GUI keys needed)
+`Debug` lives in `global.json`, not in `configN.json`.
 
-By default Hercules **auto-binds** to SmartSDR or AetherSDR running on **this PC** (TCP client status: station / program / host). Optional `FlexDiscovery: true` enables UDP 4992 `gui_client_ips` (can close the GUI on some Win10 setups if the GUI started first). Remote MultiFlex GUIs on other machines are ignored.
+## MultiFlex
 
-Optional overrides (normally omit):
-
-| Key | Role |
-|-----|------|
-| `GuiClientID` | Fixed bind — disables auto-switch |
-| `SmartSDRClientID` / `AetherSDRClientID` | Optional allow-list hints |
-| `GuiProgram` | Prefer `"AetherSDR"` or `"SmartSDR"` if both local |
+By default Hercules **auto-binds** to SmartSDR or AetherSDR running on **this PC** (TCP client status: station / program / host). Leave the GUI keys empty. Remote MultiFlex GUIs on other machines are ignored.
 
 ## Rules
 
