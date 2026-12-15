@@ -84,7 +84,7 @@ Org index: https://github.com/flexradio
 
 - Default: auto-bind **local** SmartSDR/AetherSDR only (same PC — TCP station/program/host; optional `FlexDiscovery` for UDP `gui_client_ips`); ignore remote MultiFlex GUIs
 - GUI client ID config keys are optional overrides; normally omit them
-- Empty `StationName` → `COMPUTERNAME` (spaces → DEL char)
+- No `StationName` config: local GUI found via its TCP session to the radio (Windows `netstat`/`tasklist`); station is copied from the bound GUI
 - Same radio TCP; Hercules does not embed either GUI
 - `xmit` emits `cptt` rather than returning a simple xmit string
 

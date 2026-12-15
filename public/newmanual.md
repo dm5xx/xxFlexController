@@ -61,7 +61,7 @@ irgendwo/mein-hercules/
 | 0 | Gerät heißt „DJ Control Starlight“ | nur dieses MIDI-Gerät wird unterstützt |
 | 1 | `FlexIP` = `192.168.0.110` | muss die echte Radio-IP sein |
 | 2 | SmartSDR/AetherSDR läuft | sonst keine GUI-Slices zum Binden |
-| 3 | `StationName` = `""` oder `"10M RUN"` | leer = Computername; sonst exakter Stationsname der GUI |
+| 3 | Log: `Local GUI on this PC: aether` | Hercules erkennt die GUI auf diesem PC automatisch, Stationsname egal |
 | 4 | Handbuch gelesen | `public/newmanual.pdf` |
 | 5 | Support | DM5XX @ gmx.de / remoteswitch.de |
 
@@ -217,7 +217,6 @@ Beispiel `config1.json`:
   "FlexPort": 4992,
   "MidimapFile": "hercules.xlsx",
   "WindowsMidiName": "DJControl Starlight",
-  "StationName": "",
   "JogCoolDown": 100,
   "FlexDiscovery": false,
   "GuiClientID": "",
@@ -233,7 +232,6 @@ Beispiel `config1.json`:
 | `FlexPort` | `4992` | TCP-API-Port (Standard Flex) |
 | `MidimapFile` | `"hercules.xlsx"` | Mapping-Datei im gleichen `public/`-Ordner |
 | `WindowsMidiName` | `"DJControl Starlight"` | Name des MIDI-Geräts unter Windows |
-| `StationName` | `""` | leer = Computername. Beispiel alternativ: `"10M RUN"` wenn die GUI so heißt |
 | `JogCoolDown` | `100` | mind. 100 ms zwischen Jog-Events (`0` = kein Limit) |
 | `FlexDiscovery` | `false` / weglassen | UDP 4992 Discovery aus (empfohlen). `true` nur für MultiFlex-IP-Filter — unter Win10 ggf. Konflikt mit schon laufender GUI |
 | `GuiClientID` | `"240614F0-…"` | feste GUI-Bindung (normal **weglassen**, Auto reicht) |
@@ -249,6 +247,9 @@ Beispiel `config1.json`:
 | 2 | nur `FlexIP` gesetzt | keine Client-IDs nötig |
 | 3 | AetherSDR auf diesem PC | Hercules bindet diese lokale GUI |
 | 4 | Remote-SmartSDR im LAN | wird **ignoriert** (nur gleiche Maschine) |
+| 5 | Log `Local GUI on this PC: aether` | Windows meldet, welches Programm hier eine TCP-Verbindung zum Radio hält — Stationsname egal |
+| 6 | Station `RedDevil` | wird nach dem Bind automatisch vom Radio übernommen, kein Config-Eintrag |
+| 7 | zweimal AetherSDR (hier + anderer PC) | nur eindeutig, wenn die Station hier den Computernamen enthält; sonst `GuiClientID` oder `FlexDiscovery: true` |
 
 ---
 

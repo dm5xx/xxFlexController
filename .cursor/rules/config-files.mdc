@@ -18,7 +18,6 @@ alwaysApply: false
 |-----|------|
 | `FlexIP`, `FlexPort` | Radio (port usually 4992) |
 | `WindowsMidiName`, `MidimapFile` | MIDI device + Excel map |
-| `StationName` | Optional; empty → computer name / auto from local GUI |
 | `JogCoolDown` | Min. ms between Jog (VFO) emits; default 100; `0` = no throttle |
 | `FlexDiscovery` | `false` = no UDP 4992. `true` binds UDP for `gui_client_ips` (Win10: can close a GUI that already owns the port) |
 | `GuiClientID` | Empty = auto-bind local GUI. A value pins that client and disables auto-switch |
@@ -29,7 +28,7 @@ alwaysApply: false
 
 ## MultiFlex
 
-By default Hercules **auto-binds** to SmartSDR or AetherSDR running on **this PC** (TCP client status: station / program / host). Leave the GUI keys empty. Remote MultiFlex GUIs on other machines are ignored.
+By default Hercules **auto-binds** to SmartSDR or AetherSDR running on **this PC**: on Windows it checks which local processes hold a TCP session to `FlexIP:4992` (`netstat` + `tasklist`) and matches the program in the radio's client status. Station is taken from the bound GUI — there is no `StationName` key. Only if the same program also runs on another MultiFlex PC is the computer name in the station used as tie-break. Remote MultiFlex GUIs are ignored.
 
 ## Rules
 

@@ -18,5 +18,5 @@ alwaysApply: false
 - Keep CommonJS; classes with `constructor` as elsewhere
 - Use existing helpers in `flexDominator` (`getRequestedSlice`, `#hundret27to100Converter`, etc.) instead of reimplementing
 - Debug: respect `Config.Debug`; log with `console.log`
-- Avoid breaking MultiFlex / `GuiClientID` (legacy `SmartSDRClientID`) / `StationName` / `GuiProgram` without an explicit request
+- Avoid breaking MultiFlex / `GuiClientID` (legacy `SmartSDRClientID`) / local-GUI process detection / `GuiProgram` without an explicit request
 - Radio JS patterns: learn from [stephenhouser/node-red-contrib-flexradio](https://github.com/stephenhouser/node-red-contrib-flexradio); keep changes in `xxflexradio.js` — never introduce Node-RED; GUI peer may be SmartSDR or AetherSDR via bind only

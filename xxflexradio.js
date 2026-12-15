@@ -27,6 +27,9 @@ class xxFlexRadio extends Radio{
         this.localHostname = (os.hostname() || "").toLowerCase();
         this.computerName = (process.env.COMPUTERNAME || os.hostname() || "");
         this.discoveryByHandle = {}; // normalized handle -> { ip, host, program, station }
+        // Radio sends program and station in separate client status lines; merge per handle
+        this.clientInfoByHandle = {};
+        this.clientInfoLogged = {};
  
         this.on('connected', function() {
             this.everConnected = true;
@@ -47,10 +50,8 @@ class xxFlexRadio extends Radio{
             },2000);
         });
 
-        if(this.ConfigX.StationName === undefined || this.ConfigX.StationName == "")
-            this.Station = this.computerName.replace(String.fromCharCode(32), String.fromCharCode(127)); 
-        else
-            this.Station = this.ConfigX.StationName.replace(String.fromCharCode(32), String.fromCharCode(127)); 
+        // Replaced by the bound GUI's station (adoptGuiClientHandle); not configurable
+        this.Station = this.computerName.replace(String.fromCharCode(32), String.fromCharCode(127)); 
         
         // Optional overrides only — empty = full auto (local GUI discovery)
         this.GuiFixedID = "";
@@ -91,6 +92,13 @@ class xxFlexRadio extends Radio{
             this.startDiscoveryListener();
         else
             log.debug("Flex UDP discovery off (default) — local GUI via TCP status only");
+
+        log.info("This PC: "+this.computerName+" ("+([...this.localIpv4s].join(", ") || "no IPv4")+")");
+
+        // GUI programs on THIS PC with a TCP session to the radio (null = unknown / not Windows)
+        this.localGuiFamilies = null;
+        this.ambiguousGuiWarned = "";
+        this.startLocalGuiProbe();
 
         this.on('status', function(status) {
             // capture asynchronous status messages
@@ -299,12 +307,47 @@ class xxFlexRadio extends Radio{
         return this.discoveryByHandle[this.normalizeHandle(handle)] || null;
     }
 
+    clientHandleOf(status)
+    {
+        if(status === undefined || typeof status.topic !== "string" || !status.topic.startsWith("client/"))
+            return "";
+        return this.normalizeHandle(status.topic.split("/")[1]);
+    }
+
+    rememberClientStatus(status)
+    {
+        let handle = this.clientHandleOf(status);
+        if(handle == "" || status.payload === undefined || typeof status.payload !== "object")
+            return status.payload;
+
+        if(this.isClientDisconnected(status))
+        {
+            let last = Object.assign({}, this.clientInfoByHandle[handle] || {}, status.payload);
+            delete this.clientInfoByHandle[handle];
+            delete this.clientInfoLogged[handle];
+            return last;
+        }
+
+        let merged = Object.assign({}, this.clientInfoByHandle[handle] || {}, status.payload);
+        merged._handle = status.topic.split("/")[1];
+        this.clientInfoByHandle[handle] = merged;
+
+        let summary = "program="+(merged.program || "?")+" station="+(merged.station || "?")+" client_id="+(merged.client_id || "?");
+        if(this.clientInfoLogged[handle] != summary)
+        {
+            this.clientInfoLogged[handle] = summary;
+            log.info("Flex client 0x"+handle+": "+summary);
+        }
+        return merged;
+    }
+
     isLocalGuiClient(status)
     {
         if(status === undefined || status.payload === undefined)
             return false;
 
-        let payload = status.payload;
+        let handle = this.clientHandleOf(status);
+        let payload = Object.assign({}, this.clientInfoByHandle[handle] || {}, status.payload);
         let disc = this.discoveryEntryForStatus(status);
         let program = payload.program || (disc ? disc.program : undefined);
 
@@ -326,11 +369,120 @@ class xxFlexRadio extends Radio{
         // 3) Hostname from discovery
         if(disc && this.hostLooksLocal(disc.host))
             return true;
-        // 4) Station name contains this PC name (fallback if discovery late/missing)
-        if(this.stationLooksLocal(payload.station) || (disc && this.stationLooksLocal(disc.station)))
-            return true;
 
-        return false;
+        let stationLocal = this.stationLooksLocal(payload.station) || (disc && this.stationLooksLocal(disc.station));
+
+        // 4) This program family runs here with a TCP session to the radio (station name irrelevant)
+        if(this.localGuiFamilies !== null)
+        {
+            let family = this.programFamily(program);
+            if(!this.localGuiFamilies.has(family))
+                return false;
+            let sameFamily = Object.keys(this.clientInfoByHandle).filter((h) =>
+                this.programFamily(this.clientInfoByHandle[h].program) == family);
+            if(sameFamily.length <= 1)
+                return true;
+            // Same program also on another MultiFlex PC: only the computer name in the station can tell them apart
+            if(stationLocal)
+                return true;
+            let key = sameFamily.sort().join(",");
+            if(this.ambiguousGuiWarned != key)
+            {
+                this.ambiguousGuiWarned = key;
+                log.warn("Several "+program+" clients on the radio and none names this PC ("+this.computerName+") as station — set GuiClientID or enable FlexDiscovery");
+            }
+            return false;
+        }
+
+        // 5) No process info (not Windows): station contains this PC name
+        return stationLocal;
+    }
+
+    programFamily(program)
+    {
+        if(program === undefined || program === null)
+            return "";
+        let p = String(program).toLowerCase();
+        if(p.indexOf("aether") >= 0)
+            return "aether";
+        if(p.indexOf("smartsdr") >= 0)
+            return "smartsdr";
+        return "";
+    }
+
+    startLocalGuiProbe()
+    {
+        if(process.platform !== "win32")
+            return;
+        this.probeLocalGuiProcesses();
+        let t = setInterval(() => this.probeLocalGuiProcesses(), 5000);
+        if(t.unref)
+            t.unref();
+    }
+
+    probeLocalGuiProcesses()
+    {
+        if(this.localGuiProbeBusy)
+            return;
+        this.localGuiProbeBusy = true;
+        const done = (families) => {
+            this.localGuiProbeBusy = false;
+            if(families === null)
+                return;
+            let before = this.localGuiFamilies === null ? null : [...this.localGuiFamilies].sort().join(",");
+            this.localGuiFamilies = families;
+            let now = [...families].sort().join(",");
+            if(before !== now)
+            {
+                log.info("Local GUI on this PC: "+(now || "none")+" (TCP sessions to "+this.IP+":"+this.Port+")");
+                this.reevaluateGuiClients();
+            }
+        };
+
+        // netstat state column is localized (ESTABLISHED/HERGESTELLT) — match by remote address only
+        cp.exec("netstat -ano -p TCP", { windowsHide: true }, (err, out) => {
+            if(err)
+                return done(null);
+            let remote = String(this.IP)+":"+String(this.Port || 4992);
+            let pids = new Set();
+            String(out).split(/\r?\n/).forEach((line) => {
+                let cols = line.trim().split(/\s+/);
+                if(cols.length >= 5 && cols[0] == "TCP" && cols[2] == remote)
+                {
+                    let pid = Number(cols[cols.length - 1]);
+                    if(pid > 0 && pid != process.pid)
+                        pids.add(pid);
+                }
+            });
+            if(pids.size == 0)
+                return done(new Set());
+            cp.exec("tasklist /FO CSV /NH", { windowsHide: true }, (err2, out2) => {
+                if(err2)
+                    return done(null);
+                let families = new Set();
+                String(out2).split(/\r?\n/).forEach((line) => {
+                    let m = line.match(/^"([^"]*)","(\d+)"/);
+                    if(m && pids.has(Number(m[2])))
+                    {
+                        let fam = this.programFamily(m[1]);
+                        if(fam != "")
+                            families.add(fam);
+                    }
+                });
+                done(families);
+            });
+        });
+    }
+
+    reevaluateGuiClients()
+    {
+        if(this.GuiFixedID != "" || this.GuiClientID != "")
+            return;
+        Object.keys(this.clientInfoByHandle).forEach((h) => {
+            let info = this.clientInfoByHandle[h];
+            if(this.GuiClientID == "" && info._handle !== undefined)
+                this.handleGuiClientStatus({ topic: "client/"+info._handle, payload: info });
+        });
     }
 
     handleGuiClientStatus(status)
@@ -338,7 +490,7 @@ class xxFlexRadio extends Radio{
         if(status === undefined || status.payload === undefined)
             return;
 
-        let payload = status.payload;
+        let payload = this.rememberClientStatus(status);
         let id = payload.client_id;
 
         // Capture radio handle of the GUI we follow (needed for slice ownership / VFO etc.)
@@ -355,6 +507,7 @@ class xxFlexRadio extends Radio{
             {
                 log.info("Local GUI offline ("+(this.ActiveGuiLabel || id)+") — waiting for SmartSDR/AetherSDR on this PC...");
                 this.clearActiveGuiBind();
+                this.reevaluateGuiClients();
             }
             return;
         }

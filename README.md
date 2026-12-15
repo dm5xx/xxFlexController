@@ -85,7 +85,7 @@ Works with **SmartSDR or AetherSDR** on the same PC (MultiFlex: Hercules auto-bi
 1. Really a **Hercules DJ Control Starlight** USB?
 2. Correct **Flex IP** in Configs / `config1.json`?
 3. **SmartSDR or AetherSDR** started on **this** PC?
-4. If you changed **StationName**, is it set in the config?
+4. Does the console show `Local GUI on this PC: aether` (or `smartsdr`)?
 5. Did you read the **[manual](https://github.com/dm5xx/xxFlexController/raw/master/public/newmanual.pdf)**?
 6. Still stuck? Email me (see FAQ).
 
@@ -94,6 +94,8 @@ Works with **SmartSDR or AetherSDR** on the same PC (MultiFlex: Hercules auto-bi
 ## Current version
 
 **1.51** (Build in overlay / `public/global.json`) — AetherSDR, auto local GUI bind, browser config editor + Import, soft-start without MIDI/Flex, packaging: `rh.zip` = EXE + `public/`.
+
+Build 2026121501 — local GUI found automatically via its TCP session to the radio (no `StationName`, no UDP discovery needed); new optional keys `FlexDiscovery`, `GuiClientID`, `GuiProgram`, `SmartSDRClientID`, `AetherSDRClientID` visible in every config.
 
 Older notes:  
 1.1.0 — XIT, multi public dirs, MultiFlex multi-instance (breaking — see manual) ·  
