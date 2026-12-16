@@ -31,12 +31,41 @@ class xxFlexRadio extends Radio{
         this.clientInfoByHandle = {};
         this.clientInfoLogged = {};
  
+        // Connection supervision (see connectionLost / startLinkWatchdog)
+        this.disposed = false;
+        this.reconnectTimer = null;
+        this.reconnectAttempt = 0;
+        this.lastRxAt = 0;
+        this.connectedAt = 0;
+        this.connectStartedAt = 0;
+        this.lastSentCmd = "";
+        this.lastSocketError = null;
+        this.droppedWhileOffline = 0;
+        this.lostAt = 0;
+        // slice number -> normalized owner handle (from client_handle in slice status)
+        this.sliceOwner = {};
+
         this.on('connected', function() {
+            const reconnect = this.everConnected;
             this.everConnected = true;
             this.reconnectLogAt = 0;
+            this.reconnectAttempt = 0;
+            this.connectedAt = Date.now();
+            this.lastRxAt = Date.now();
+            if(reconnect)
+            {
+                let offline = this.lostAt ? ((Date.now() - this.lostAt) / 1000).toFixed(1) + " s" : "?";
+                log.info("Reconnected to radio after "+offline+(this.droppedWhileOffline ? (" ("+this.droppedWhileOffline+" controller commands dropped while offline)") : "")+" — restoring GUI bind and subscriptions");
+                this.droppedWhileOffline = 0;
+                this.MasterEmitter.emit("connected");
+                this.restoreAfterReconnect();
+                return;
+            }
             log.info('connected to radio');
             this.MasterEmitter.emit("connected");
-            setTimeout(() => { 
+            setTimeout(() => {
+                if(this.disposed)
+                    return;
                 this.fire("sub client all");
                 if(this.GuiFixedID !== undefined && this.GuiFixedID != "")
                 {
@@ -105,6 +134,8 @@ class xxFlexRadio extends Radio{
             //console.log('received status: ' + JSON.stringify(status));
             clearTimeout(this.TimeOutId);
 
+            this.trackSliceOwner(status);
+
             // Always watch GUI clients (even during slice init) for MultiFlex bind + handle
             this.handleGuiClientStatus(status);
             
@@ -135,23 +166,234 @@ class xxFlexRadio extends Radio{
             }
         });
                 
+        // Socket/UDP errors: only log here. The reconnect is driven by the library's
+        // 'disconnected' (tcp) event, which always follows a TCP error ('close').
+        // NOTE: flexradio-js 1.1.0 never emits 'close' — the old handler never ran,
+        // so a clean close by the radio left Hercules dead until restart.
         this.on('error', function(error) {
-            this.logReconnect("Error: " + (error && error.error !== undefined ? error.error : error) + " — retrying Flex connect…");
-            setTimeout(() => this.connect(), 3000);
-            this.MasterEmitter.emit("error");
+            let e = (error && error.error !== undefined) ? error.error : error;
+            this.lastSocketError = e;
+            let code = (e && e.code) ? e.code : "";
+            let msg = (e && e.message) ? e.message : String(e);
+            if(this.disposed)
+                return;
+            this.logReconnect("Flex socket error "+(code ? code+" " : "")+"("+msg+")");
         });
 
-        this.on('close', function() {
-            this.logReconnect("Flex connection closed — retrying…");
-            setTimeout(() => this.connect(), 3000);
-            this.MasterEmitter.emit("error");
+        this.on('disconnected', function(kind) {
+            if(kind !== 'tcp')
+                return;
+            this.connectionLost();
         });
 
+        // Radio messages (M<num>|text): severity in bits 24-25
+        this.on('message', function(m) {
+            if(m === undefined)
+                return;
+            let num = parseInt(m.message_id, 16);
+            let sev = isNaN(num) ? 0 : ((num >> 24) & 0x3);
+            let txt = "Radio message ["+["info","warning","error","fatal"][sev]+"] "+m.payload;
+            if(sev >= 1)
+                log.warn(txt);
+            else
+                log.info(txt);
+        });
 
         this.connect();
         this.fire("sub slice all");
         this.fire("sub pan all");
         this.fire("sub radio all");
+        this.startLinkWatchdog();
+    }
+
+    // ---- Connection supervision -------------------------------------------------
+
+    connect()
+    {
+        if(this.disposed)
+            return;
+        this.connectStartedAt = Date.now();
+        super.connect();
+        this.attachSocketDiagnostics();
+    }
+
+    // Own listeners on the library's socket: why did it close, keepalive, last rx
+    attachSocketDiagnostics()
+    {
+        let sock = this.connection;
+        if(!sock || sock.__herculesDiag)
+            return;
+        sock.__herculesDiag = true;
+        try { sock.setKeepAlive(true, 10000); } catch(e) {}
+        try { sock.setNoDelay(true); } catch(e) {}
+        sock.on('data', () => { this.lastRxAt = Date.now(); });
+        sock.on('end', () => { sock.__herculesEnd = true; });
+        sock.on('close', (hadError) => { sock.__herculesHadError = !!hadError; });
+    }
+
+    describeLoss()
+    {
+        let sock = this.connection;
+        let now = Date.now();
+        let parts = [];
+        if(sock && sock.__herculesWatchdog)
+            parts.push("watchdog: "+sock.__herculesWatchdog);
+        else if(sock && sock.__herculesEnd)
+            parts.push("radio closed the connection (TCP FIN)");
+        else if(this.lastSocketError)
+            parts.push("socket error "+((this.lastSocketError.code || "")+" "+(this.lastSocketError.message || this.lastSocketError)).trim());
+        else
+            parts.push("connection reset/closed without error");
+        if(this.connectedAt)
+            parts.push("was up "+((now - this.connectedAt) / 1000).toFixed(0)+" s");
+        if(this.lastRxAt)
+            parts.push("last data from radio "+((now - this.lastRxAt) / 1000).toFixed(1)+" s ago");
+        if(this.lastSentCmd)
+            parts.push("last command '"+this.lastSentCmd+"'");
+        return parts.join(", ");
+    }
+
+    connectionLost()
+    {
+        if(this.disposed)
+            return;
+        let wasUp = this.connectedAt > 0;
+        if(wasUp)
+        {
+            this.lostAt = Date.now();
+            log.warn("Flex connection lost — "+this.describeLoss()+". Reconnecting automatically…");
+            this.MasterEmitter.emit("error");
+        }
+        else
+        {
+            this.logReconnect("Flex connect failed — "+this.describeLoss()+" — retrying…");
+        }
+        this.connectedAt = 0;
+        this.lastSocketError = null;
+        this.scheduleReconnect();
+    }
+
+    scheduleReconnect()
+    {
+        if(this.disposed || this.reconnectTimer)
+            return;
+        // 1 s, 2 s, 4 s, 8 s, then every 10 s
+        let delay = Math.min(10000, 1000 * Math.pow(2, this.reconnectAttempt));
+        this.reconnectAttempt++;
+        this.reconnectTimer = setTimeout(() => {
+            this.reconnectTimer = null;
+            if(this.disposed)
+                return;
+            if(this.getConnectionState() !== 'disconnected')
+                return;
+            this.connect();
+        }, delay);
+    }
+
+    // Detect half-open / stalled connections: ping every 5 s, force reconnect if the
+    // radio stays silent for 20 s or the connect handshake hangs.
+    startLinkWatchdog()
+    {
+        this.linkWatchdog = setInterval(() => {
+            if(this.disposed)
+                return;
+            let state = this.getConnectionState();
+            let now = Date.now();
+            if(state === 'connected')
+            {
+                if(this.lastRxAt && (now - this.lastRxAt) > 20000)
+                {
+                    this.forceReconnect("no data from radio for "+((now - this.lastRxAt) / 1000).toFixed(0)+" s (ping unanswered)");
+                    return;
+                }
+                this.send("ping", () => {});
+            }
+            else if(state === 'connecting' && this.connectStartedAt && (now - this.connectStartedAt) > 20000)
+            {
+                this.forceReconnect("connect handshake did not finish within 20 s");
+            }
+        }, 5000);
+        if(this.linkWatchdog.unref)
+            this.linkWatchdog.unref();
+    }
+
+    forceReconnect(why)
+    {
+        let sock = this.connection;
+        if(!sock)
+            return;
+        sock.__herculesWatchdog = why;
+        try { sock.destroy(); } catch(e) {}
+    }
+
+    // After a reconnect the radio gave us a new handle and forgot our subscriptions/bind.
+    // Keep slice state so the controller keeps working with minimal interruption.
+    restoreAfterReconnect()
+    {
+        this.clientInfoByHandle = {};
+        this.clientInfoLogged = {};
+        this.sliceOwner = {};
+        this.fire("sub client all");
+        this.fire("sub slice all");
+        this.fire("sub pan all");
+        this.fire("sub radio all");
+        if(this.GuiClientID != "")
+            this.fire("client bind client_id="+this.GuiClientID);
+
+        // GUI may have gone away while we were offline (no disconnect status seen)
+        setTimeout(() => {
+            if(this.disposed || this.getConnectionState() !== 'connected')
+                return;
+            if(this.ClientHandle == "")
+                return;
+            if(this.clientInfoByHandle[this.normalizeHandle(this.ClientHandle)] !== undefined)
+            {
+                log.info("GUI bind restored ("+(this.ActiveGuiLabel || this.GuiClientID)+", handle "+this.ClientHandle+")");
+                return;
+            }
+            log.warn("GUI handle "+this.ClientHandle+" no longer on the radio after reconnect — re-detecting local GUI");
+            if(this.GuiFixedID != "")
+            {
+                this.ClientHandle = "";
+                this.SliceNumbs = [];
+                this.Slice0 = {};
+                this.Slice1 = {};
+                this.pendingGuiResync = true;
+            }
+            else
+            {
+                this.clearActiveGuiBind();
+                this.reevaluateGuiClients();
+            }
+        }, 6000);
+    }
+
+    disconnect()
+    {
+        this.disposed = true;
+        if(this.reconnectTimer)
+            clearTimeout(this.reconnectTimer);
+        this.reconnectTimer = null;
+        if(this.linkWatchdog)
+            clearInterval(this.linkWatchdog);
+        if(this.localGuiProbeTimer)
+            clearInterval(this.localGuiProbeTimer);
+        try { super.disconnect(); } catch(e) {}
+    }
+
+    // ---- Slice ownership ---------------------------------------------------------
+
+    trackSliceOwner(status)
+    {
+        if(status === undefined || typeof status.topic !== "string" || !status.topic.startsWith("slice/") || status.payload === undefined)
+            return;
+        let n = parseInt(status.topic.split("/")[1]);
+        if(isNaN(n))
+            return;
+        if(status.payload.client_handle !== undefined)
+            this.sliceOwner[n] = this.normalizeHandle(status.payload.client_handle);
+        else if(status.payload.in_use !== undefined && status.payload.in_use == 0)
+            delete this.sliceOwner[n];
     }
 
     // Throttle reconnect chatter so config-only starts stay readable
@@ -418,6 +660,7 @@ class xxFlexRadio extends Radio{
         let t = setInterval(() => this.probeLocalGuiProcesses(), 5000);
         if(t.unref)
             t.unref();
+        this.localGuiProbeTimer = t;
     }
 
     probeLocalGuiProcesses()
@@ -574,14 +817,36 @@ class xxFlexRadio extends Radio{
         this.scheduleSliceResync();
     }
 
+    // A slice status belongs to "our" GUI when the slice is owned by the GUI handle.
+    // Status lines carry the handle of the client that CAUSED the change (S<handle>|...),
+    // so a change made by VARAC/WSJT-X/SmartCAT arrives as S<other>|slice 0 RF_frequency=...
+    // without client_handle. Ownership therefore comes from sliceOwner (last client_handle
+    // seen for that slice), not from the sender.
     sliceBelongsToGui(status)
     {
         if(this.ClientHandle === undefined || this.ClientHandle == "")
             return false;
-        if(status.client !== undefined && String(status.client) == String(this.ClientHandle))
-            return true;
-        if(status.payload !== undefined && status.payload.client_handle !== undefined
-            && String(status.payload.client_handle) == String(this.ClientHandle))
+        let gui = this.normalizeHandle(this.ClientHandle);
+
+        // Our own command echoes: state is already applied locally (avoid jog jitter)
+        if(status.client !== undefined && this.client_handle
+            && this.normalizeHandle(status.client) == this.normalizeHandle(this.client_handle))
+            return false;
+
+        if(status.payload !== undefined && status.payload.client_handle !== undefined)
+            return this.normalizeHandle(status.payload.client_handle) == gui;
+
+        let n = parseInt(String(status.topic).split("/")[1]);
+        if(!isNaN(n))
+        {
+            if(this.sliceOwner[n] !== undefined)
+                return this.sliceOwner[n] == gui;
+            // closed slice (owner already dropped) that we still track
+            if(status.payload !== undefined && status.payload.in_use == 0 && this.SliceNumbs.includes(n))
+                return true;
+        }
+
+        if(status.client !== undefined && this.normalizeHandle(status.client) == gui)
             return true;
         return false;
     }
@@ -801,9 +1066,20 @@ class xxFlexRadio extends Radio{
 
     fire(cmd)
     {
-        if(cmd == null || cmd.includes("undefined") || cmd.includes("NaN")) 
+        if(cmd == null || cmd.includes("undefined") || cmd.includes("NaN"))
            return;
 
+        // Offline: writing to a destroyed socket throws/emits errors — drop quietly,
+        // the reconnect restores subscriptions and the bind.
+        let state = this.getConnectionState();
+        if(state === 'disconnected' || !this.connection || this.connection.destroyed)
+        {
+            this.droppedWhileOffline++;
+            log.debug("Flex offline — dropped: "+cmd);
+            return;
+        }
+
+        this.lastSentCmd = cmd;
         this.send(cmd, function(res) {
             //console.log('recevied response: ' + JSON.stringify(response));
         });

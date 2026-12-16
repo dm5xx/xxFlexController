@@ -1,7 +1,7 @@
 # Hercules — Benutzerhandbuch
 
 **xxFlexradioController „Hercules“**  
-DJ Control Starlight → FlexRadio 6xxx / 8xxx (SmartSDR **oder** AetherSDR)
+DJControl Starlight → FlexRadio 6xxx / 8xxx (SmartSDR **oder** AetherSDR)
 
 ![Hercules](xxHercules.PNG)
 
@@ -12,18 +12,19 @@ DJ Control Starlight → FlexRadio 6xxx / 8xxx (SmartSDR **oder** AetherSDR)
 | Produkt | `xxHercules.exe` | Windows-Programm aus dem Download-ZIP |
 | Handbuch | `public/newmanual.pdf` | diese Datei (Markdown: `newmanual.md`) |
 | Älteres PDF | `public/rh.pdf` | Vorgänger-Handbuch |
-| Build im Overlay | `Build 2026102505` | Format `yyyymmddxx` in `OverlayText` |
+| Build im Overlay | `Build 2026121501` | Format `yyyymmddxx` in `OverlayText` |
 
 ---
 
 ## 1. Was ist Hercules?
 
-Hercules verbindet einen **Hercules DJ Control Starlight** (USB-MIDI) mit einer **FlexRadio** über die SmartSDR-TCP-API. Kein Node-RED, kein Raspberry nötig.
+Hercules verbindet einen **Hercules DJControl Starlight** (USB-MIDI) mit einer **FlexRadio** über die SmartSDR-TCP-API. Kein Node-RED, kein Raspberry nötig.
 
 - Frequenz, Mode, Filter, Volume, RIT/XIT, Antennen, Pan-BW, PTT, CW-Makros, SO2R-Fader, …
 - **Zwei Layer** → bis ~86 Belegungen
 - Bis zu **8 Profile** (`config1.json` … `config8.json`)
 - GUI: **SmartSDR oder AetherSDR** auf demselben PC (MultiFlex), Auto-`client bind`
+- Browser-Oberfläche: Live-Log, Config-Editor mit Import alter Configs, **Starlight-Simulator** zum Testen ohne Konsole
 
 ![Übersicht Mapping](overview.PNG)
 
@@ -58,11 +59,13 @@ irgendwo/mein-hercules/
 
 | # | Beispiel-Check | Bedeutung |
 |---|----------------|-----------|
-| 0 | Gerät heißt „DJ Control Starlight“ | nur dieses MIDI-Gerät wird unterstützt |
+| 0 | Gerät heißt „DJControl Starlight“ | nur dieses MIDI-Gerät wird unterstützt (`WindowsMidiName`) |
+| 0a | Tab **Simulator** erscheint im Browser | Hercules findet die Starlight nicht (USB, Name) und nutzt den Simulator — Konsole einstecken, sie übernimmt nach ca. 3 s |
 | 1 | `FlexIP` = `192.168.0.110` | muss die echte Radio-IP sein |
 | 2 | SmartSDR/AetherSDR läuft | sonst keine GUI-Slices zum Binden |
 | 3 | Log: `Local GUI on this PC: aether` | Hercules erkennt die GUI auf diesem PC automatisch, Stationsname egal |
 | 4 | Handbuch gelesen | `public/newmanual.pdf` |
+| 4a | `hercules.log` neben der EXE | Log mit Zeitstempel; bei Problemen mitschicken. Verbindungsabbrüche stehen dort mit Grund (`Flex connection lost — …`) |
 | 5 | Support | DM5XX @ gmx.de / remoteswitch.de |
 
 ---
@@ -88,8 +91,8 @@ Links = **Slice A**, rechts analog **Slice B**. Globale Funktionen oft blau mark
 | Element | Beispiel-MappedTo | Kurz |
 |---------|-------------------|------|
 | Tempo-Encoder | `rit` oder `xit` | RIT/XIT; Mitte ≈ aus |
-| Jog | `vfo` | Frequenz ± Step |
-| Jog-Taste | `xmit` | PTT/MOX dieses Slices |
+| Jog (Rand gedreht = CC 9, Oberseite berührt gedreht = CC 10) | `vfo` | Frequenz ± Step, Schrittweite je nach Drehgeschwindigkeit (Kap. 9) |
+| Jog-Berührung (Oberseite antippen, Note 8) | `center` | Panorama auf Slice-Frequenz |
 | Hot-Cue 1–4 | `modes` / `filters` / `panBW` / `steps` | Mode, Filter, Pan-BW, Schritt |
 | Loop 1–4 L/R | `cwxLoopBtnL` / `R` | CW-Makros 1–8 |
 | Potis | `agc`, `volume`, `freeFilter` | AGC, Lautstärke, Filterbreite |
@@ -125,9 +128,9 @@ Feinjustierung: Datei **`public/hercules.xlsx`**.
 | `toggleRXANT` | Taste | z. B. `ANT1` ↔ `RX_A` |
 | `toggleTXANT` | Taste | `ANT1` ↔ `ANT2` |
 | `toggleSlices` | Taste | Slice-Reihenfolge tauschen |
-| `vfo` | Jog | Frequenz ± aktuelle Step |
+| `vfo` | Jog | Frequenz ± Step × Geschwindigkeitsfaktor (Kap. 9) |
 | `volume` | Poti | Audio-Gain des Slices |
-| `xmit` | Jog-Taste | PTT / MOX |
+| `xmit` | Taste | PTT / MOX |
 | `setdefault` | (meist unmapped) | Slices neu anlegen — historisch unstabil |
 
 ---
@@ -179,9 +182,13 @@ Kein Portforwarding der Flex-API ins Internet — Remote nur über VPN (z. B. 
     "publicdirnum": 0,
     "JsonEditor": true,
     "JsonEditorPort": 5555,
-    "OverlayText": "D4C presents... Hercules ... Build 2026102505 - a DM5XX project",
+    "OverlayText": "D4C presents... Hercules for Flex 6/8xxx SDR Version 1.51 Build 2026121501 - a DM5XX project",
     "OverlayTime": 4,
-    "Debug": false
+    "Debug": false,
+    "VfoSlowTicks": 20,
+    "VfoMediumTicks": 80,
+    "VfoFastTicks": 200,
+    "VfoStepFactors": [1, 10, 100, 500]
 }
 ```
 
@@ -190,20 +197,28 @@ Kein Portforwarding der Flex-API ins Internet — Remote nur über VPN (z. B. 
 | `configs` | `1` | Es wird nur `config1.json` genutzt. Bei `3` wären `config1`…`config3` aktiv wählbar |
 | `default` | `1` | Beim Start wird `config1.json` geladen. Muss ≤ `configs` sein |
 | `publicdirnum` | `0` | Configs liegen in Ordner **`public/`**. Bei `1` → Ordner **`public1/`**, bei `2` → **`public2/`**, … Die Steuer-`global.json` bleibt in `public/` |
-| `JsonEditor` | `true` | Browser-UI (Terminal + Configs) starten |
+| `JsonEditor` | `true` | Browser-UI (Terminal, Configs, ggf. Simulator) starten |
 | `JsonEditorPort` | `5555` | UI unter `http://127.0.0.1:5555/` (nur localhost) |
 | `OverlayText` | siehe JSON oben | Start-Overlay **und** erste Log-Zeile; leer = kein Overlay. Enthält oft `Build yyyymmddxx` |
 | `OverlayTime` | `4` | Overlay 4 Sekunden sichtbar (Klick schließt früher; `0` = aus) |
 | `Debug` | `false` | ruhige Logs. `true` = MIDI/Mapping-Details |
+| `LogFile` | `true` | (optional, Standard `true`) schreibt zusätzlich `hercules.log` neben die EXE; bei 2 MB wird gewechselt, höchstens 5 Dateien (`hercules.log`, `.1` … `.4`), die älteste wird gelöscht; `false` = aus |
+| `VfoSlowTicks` | `20` | ab 20 Jog-Schritten/s gilt „langsam“, darunter „ganz langsam“ (eine Jog-Umdrehung ≈ 256 Schritte) |
+| `VfoMediumTicks` | `80` | ab 80 Schritten/s „mittel“ |
+| `VfoFastTicks` | `200` | ab 200 Schritten/s „schnell“ |
+| `VfoStepFactors` | `[1, 10, 100, 500]` | Faktor auf den Step des Slices (Step-Taste) für ganz langsam / langsam / mittel / schnell. Bei Step 10 Hz: 10 Hz / 100 Hz / 1 kHz / 5 kHz pro Jog-Schritt |
 
-### Build-Nummer erhöhen (Entwickler)
+Für den Starlight-Simulator gibt es **keine** Einstellung — er startet automatisch (Kap. 12.4).
 
-| Befehl | Beispiel-Effekt |
-|--------|-----------------|
-| `npm run build` | immer: `Build …` hochzählen, dann EXE in `dist/` + Projektroot + `rh.zip` |
-| `npm run build -- --version=1.6` | wie oben + Produkt-`Version` setzen (Build wird trotzdem erhöht) |
-| `npm run build -- --no-bump` | nur packen; optional trotzdem `--version=…` |
-| `npm run build:upversion` | Alias von `build` (Kompatibilität) |
+### Verbindungsabbrüche
+
+Hercules überwacht beide Verbindungen und stellt sie selbst wieder her — ein Neustart ist nicht nötig:
+
+| Was | Erkennung | Reaktion |
+|-----|-----------|----------|
+| Radio (TCP 4992) | Socket geschlossen/Fehler, oder 20 s keine Antwort auf `ping` | Reconnect nach 1/2/4/8/10 s, danach Abos + GUI-Bind wiederherstellen; LEDs kurz rot, dann grün |
+| Starlight (USB) | Gerät verschwindet aus der MIDI-Liste (Abziehen, USB-Reset, USB-Energiesparen) | nach ca. 3 s übernimmt der Simulator (Tab **Simulator**); beim Wiederauftauchen wird die Konsole neu geöffnet, LEDs wiederhergestellt |
+| Hercules eingefroren | Prozess > 4 s angehalten (z. B. Text im Konsolenfenster markiert = QuickEdit, Standby) | Warnung im Log; im Konsolenfenster Esc drücken |
 
 ---
 
@@ -232,7 +247,7 @@ Beispiel `config1.json`:
 | `FlexPort` | `4992` | TCP-API-Port (Standard Flex) |
 | `MidimapFile` | `"hercules.xlsx"` | Mapping-Datei im gleichen `public/`-Ordner |
 | `WindowsMidiName` | `"DJControl Starlight"` | Name des MIDI-Geräts unter Windows |
-| `JogCoolDown` | `100` | mind. 100 ms zwischen Jog-Events (`0` = kein Limit) |
+| `JogCoolDown` | `100` | Jog-Schritte werden gesammelt und höchstens alle 100 ms als ein Befehl ans Radio geschickt — es geht kein Schritt verloren (`0` = jeder Schritt sofort) |
 | `FlexDiscovery` | `false` / weglassen | UDP 4992 Discovery aus (empfohlen). `true` nur für MultiFlex-IP-Filter — unter Win10 ggf. Konflikt mit schon laufender GUI |
 | `GuiClientID` | `"240614F0-…"` | feste GUI-Bindung (normal **weglassen**, Auto reicht) |
 | `GuiProgram` | `"AetherSDR"` | bevorzugt dieses Programm, wenn beide lokal laufen |
@@ -275,11 +290,11 @@ Bei `JsonEditor: true` (Standard in `global.json`) öffnet Hercules automatisch 
 |---------|----------|-----------|
 | URL | `http://127.0.0.1:5555/` | nur von diesem PC erreichbar |
 | Nur Editor | `xxHercules.exe --editor` | UI ohne MIDI/Radio |
-| Normalstart ohne Hardware | `xxHercules.exe` / `npm start` | Editor öffnet trotzdem; MIDI/Flex werden soft übersprungen (Warnung in der Konsole) — nach Config-Änderung App mit Starlight + Flex neu starten |
+| Normalstart ohne Hardware | `xxHercules.exe` / `npm start` | Editor öffnet trotzdem. Ohne Starlight läuft der Simulator (Kap. 12.4); ohne Flex nur Warnung im Log — nach Änderung der Flex-Einstellungen **Restart App** |
 | Overlay | Text aus `OverlayText` | erscheint kurz beim Öffnen; Klick schließt |
 | Tab schließen | Browser-Fenster zu | **beendet Hercules nicht** — die Konsolen-EXE läuft weiter |
 
-### 12.1 Kopfzeile (beide Tabs)
+### 12.1 Kopfzeile (alle Tabs)
 
 | UI-Element | Beispiel | Bedeutung |
 |------------|----------|-----------|
@@ -299,6 +314,7 @@ Live-Ausgabe der App (Verbindung zur Flex, GUI-Bind, Fehler, Restart-Meldungen).
 | Status | `live` / `connecting…` | SSE-Verbindung zum Log-Stream |
 | Scrollbereich | Logzeilen | gleiche Meldungen wie im Konsolenfenster |
 | Tab **Configs** | daneben | wechselt zum Datei-Editor |
+| Tab **Simulator** | nur ohne Starlight | siehe 12.4 |
 
 ### 12.3 Tab „Configs“
 
@@ -312,10 +328,49 @@ Formulare zum Bearbeiten der Whitelist-Dateien unter `public/` — ohne manuelle
 | aktive Datei | `config1.json` hervorgehoben | wird im Formular angezeigt |
 | Formularfelder | `Flex IP` = `192.168.0.110` | Label + Hinweistext unter dem Namen |
 | **Save** | grüner Button | schreibt die Datei formatiert auf die Platte |
+| **Import…** | Outline-Button | alte Config-Datei ins Formular übernehmen (siehe unten) |
 | **Reload** | Outline-Button | verwirft ungespeicherte Änderungen, lädt Disk neu |
-| Toast | kurz „Saved“ / Fehler | Rückmeldung nach Save |
+| Toast | kurz „Saved“ / Fehler | Rückmeldung nach Save / Import |
 
 **Tipp:** Nach dem Ändern von `FlexIP` oder `JsonEditorPort` oft **Restart App**, damit die laufende Instanz neu liest.
+
+#### Alte Config übernehmen (Import…)
+
+**Import…** und eine alte Datei wählen. Heißt sie `config1.json`…`config8.json`, `global.json` oder `defaults.json`, wird sie in diese Datei übernommen. Bei anderem Namen (z. B. `config1_alt.json`) fragt ein Dialog nach der Ziel-Config (vorgeschlagen: passender Name im Dateinamen, sonst die gerade offene Datei). Regeln:
+
+| Fall | Ergebnis |
+|------|----------|
+| Feld gibt es in alter und neuer Datei | Wert aus der alten Datei wird übernommen |
+| Feld gibt es nur noch in der alten Datei | wird **nicht** angelegt (ignoriert) |
+| Feld gibt es nur in der neuen Datei | bleibt unverändert |
+| Falscher Typ (z. B. `"4992"` statt `4992`) | wird umgewandelt; geht das nicht, bleibt der aktuelle Wert |
+| Verschachteltes Objekt | wird Feld für Feld nach denselben Regeln abgeglichen (Meldung zeigt `Objekt.Feld`); ein leeres `{}` in der neuen Datei übernimmt das alte Objekt komplett |
+
+Die Meldung nach dem Import listet alles auf. Erst **Save** schreibt die Datei.
+
+### 12.4 Tab „Simulator“ (ohne Konsole testen)
+
+Ist **keine Starlight** angeschlossen, startet Hercules automatisch einen simulierten Starlight; der Browser zeigt dann zusätzlich den Tab **Simulator**. Keine Einstellung nötig.
+
+![Browser-Editor Simulator](editor-simulator.PNG)
+
+| Situation | Beispiel | Ergebnis |
+|-----------|----------|----------|
+| Start ohne Konsole | Log `No Starlight found … simulator active` | Tab **Simulator** erscheint (spätestens nach ca. 3 s) |
+| Konsole einstecken | Log `Starlight connected … simulator off` | echte Konsole übernimmt, Tab verschwindet |
+| Konsole abziehen | USB-Kabel raus | nach ca. 3 s wieder Simulator, Tab erscheint |
+| Entwickler | `xxHercules.exe --sim` / `npm run sim` | Simulator erzwingen, auch wenn eine Starlight steckt |
+
+| UI-Element | Beispiel | Bedeutung |
+|------------|----------|-----------|
+| Deck A / Deck B / Center | Pads, Tasten, Potis, Crossfader | senden dieselben MIDI-Nachrichten wie die echte Konsole; Beschriftung = `MappedTo` aus `hercules.xlsx` (aktueller Layer) |
+| Jog-Räder | Mausrad, Ziehen, ◀ ▶ | Tasten **A/D** = Jog A, **J/L** = Jog B (vorher in den Simulator klicken) |
+| LEDs | Pad leuchtet | zeigt, was Hercules an die Konsole zurückschickt |
+| Statuszeile | `USB: plugged` · `Hercules: MIDI open` · `Layer 1` | Zustand der simulierten Konsole und des aktiven Layers |
+| **Unplug console** | Button oben rechts | simuliert das Abziehen des USB-Kabels (Test der Wiederverbindung) |
+| MIDI-Verkehr | Liste unten | ein- und ausgehende Nachrichten |
+
+Ist die Browser-Oberfläche aus (`JsonEditor: false`), ist der Simulator direkt unter `http://127.0.0.1:<JsonEditorPort>/` erreichbar.
 
 ---
 
@@ -386,6 +441,10 @@ Reihenfolge wie im Programm (von links nach rechts):
 | `npm test` | Unit-/API-Tests ohne Hardware |
 | `npm run test:hw` | MIDI-Liste + Flex-TCP |
 | `npm run test:flex` | Live VFO/Mode/… am Radio |
+| `npm start` | Hercules starten (ohne Starlight automatisch mit Simulator) |
+| `npm run sim` | Hercules mit erzwungenem Simulator |
+| `npm run editor` | nur Browser-UI, ohne MIDI/Radio |
+| `npm run docs:manual` | `newmanual.pdf` aus `newmanual.md` erzeugen |
 
 ---
 
@@ -397,6 +456,8 @@ Reihenfolge wie im Programm (von links nach rechts):
 | Fataler Fehler | „Press Enter to close“ | Fenster bleibt offen zum Lesen |
 | `Debug: false` | Connect / GUI-Bind | Betrieb ohne MIDI-Spam |
 | `Debug: true` | Roh-MIDI | Diagnose |
+| Logdatei | `hercules.log` neben der EXE | gleiche Meldungen mit Zeitstempel; `LogFile: false` schaltet ab |
+| Keine Konsole | `No Starlight found … simulator active` | Simulator aktiv (Kap. 12.4) |
 
 ---
 
@@ -406,6 +467,8 @@ Reihenfolge wie im Programm (von links nach rechts):
 |-------|------------------|
 | SmartSDR und AetherSDR? | Ja, Auto-Bind der **lokalen** GUI |
 | Anderer Controller? | Aktuell nur Starlight |
+| Testen ohne Konsole? | Ja — Hercules ohne Starlight starten, Tab **Simulator** |
+| Alte Config weiterverwenden? | Tab **Configs** → **Import…** (Kap. 12.3) |
 | Mapping ändern? | `hercules.xlsx`, selten nötig |
 | Hilfe? | DM5XX @ gmx.de |
 

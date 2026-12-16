@@ -101,6 +101,24 @@ describe("flexDominator command strings", () =>
         assert.equal(cmd, "slice tune 0 " + flx.Slice0.RF_frequency);
     });
 
+    it("vfo step depends on turning speed (factors on the slice step) and summed ticks", () =>
+    {
+        const flx = fakeFlex();
+        flx.Slice0.step = 10;
+        dom.setVfoSpeed({ slow: 20, medium: 80, fast: 200, factors: [1, 10, 100, 500] });
+        const hz = (e) => { flx.Slice0.RF_frequency = 14.2; dom.vfo(elm(e), flx); return Math.round((flx.Slice0.RF_frequency - 14.2) * 1e6); };
+        assert.equal(hz({ State: 1, Speed: 4 }), 10);          // very slow: 10 Hz
+        assert.equal(hz({ State: 1, Speed: 20 }), 100);        // slow: 100 Hz
+        assert.equal(hz({ State: 1, Speed: 80 }), 1000);       // medium: 1 kHz
+        assert.equal(hz({ State: 1, Speed: 400 }), 5000);      // fast: 5 kHz
+        assert.equal(hz({ State: 127, Speed: 4, Ticks: 3 }), -30); // 3 summed ticks down
+        assert.equal(hz({ State: 1 }), 10);                    // no speed info = finest
+        dom.setVfoSpeed({ slow: "x", factors: [2] });          // bad values fall back to defaults
+        assert.equal(hz({ State: 1, Speed: 20 }), 100);
+        assert.equal(hz({ State: 1, Speed: 4 }), 20);
+        dom.setVfoSpeed(null);
+    });
+
     it("toggleTXANT flips ANT1/ANT2", () =>
     {
         const flx = fakeFlex();

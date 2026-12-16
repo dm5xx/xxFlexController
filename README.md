@@ -56,19 +56,27 @@ older [rh.pdf](https://github.com/dm5xx/xxFlexController/raw/master/public/rh.pd
 With `JsonEditor: true` in `public/global.json` (default), Hercules opens a local browser UI:
 
 - Address: **`http://127.0.0.1:5555/`** (only on this PC)
-- Tabs: **Terminal** (live log) + **Configs** (edit JSON forms)
+- Tabs: **Terminal** (live log) + **Configs** (edit JSON forms) + **Simulator** (only while no Starlight is connected)
 - Change Flex IP, station, defaults, etc. → click **Save** → often **Restart App** so the running instance reloads
-- **Import…** loads an older `configN.json` / `global.json` / `defaults.json` by filename into the matching form (you still click Save)
+- **Import…** loads an older config into the form (you still click Save): fields that still exist take the old value, removed fields are not created, new fields stay. Files named `configN.json` / `global.json` / `defaults.json` go to that file; for any other name (e.g. `config1_old.json`) a dialog asks for the target
 - Closing the browser tab does **not** quit Hercules
 - Config-only (no MIDI/Flex attempt): `xxHercules.exe --editor`
 
-You can still start without Starlight or Flex online: the editor opens; MIDI/Flex soft-fail with a warning. Connect hardware and restart when ready.
+You can still start without Starlight or Flex online: the editor opens; Flex soft-fails with a warning.
+
+### Starlight simulator (test without the console)
+
+No Starlight plugged in? Hercules starts a simulated console automatically and the browser UI shows a **Simulator** tab: pads, buttons, pots, crossfader and jog wheels send the same MIDI as the real console, LEDs show what Hercules sends back. Plug in the real Starlight and it takes over after ~3 s (tab disappears). No setting needed; `xxHercules.exe --sim` forces the simulator.
+
+### VFO jog speed
+
+The jog step depends on how fast you turn (~256 ticks per turn). `public/global.json`: `VfoSlowTicks` / `VfoMediumTicks` / `VfoFastTicks` (ticks/s, default 20 / 80 / 200) and `VfoStepFactors` (default `[1, 10, 100, 500]` × the slice step → with a 10 Hz step: 10 Hz / 100 Hz / 1 kHz / 5 kHz per tick). Jog ticks are summed per `JogCoolDown` ms — none are dropped.
 
 ---
 
 ## Hardware & features
 
-Buy a **Hercules DJ Control Starlight** USB. Controllers: 3 faders, 2 jog wheels, 6 rotary pots, many buttons — **43 actors**, and in **2 layers** up to **86** mappings. Mapping lives in `public/hercules.xlsx`.
+Buy a **Hercules DJControl Starlight** USB. Controllers: 3 faders, 2 jog wheels, 6 rotary pots, many buttons — **43 actors**, and in **2 layers** up to **86** mappings. Mapping lives in `public/hercules.xlsx`.
 
 Works with **SmartSDR or AetherSDR** on the same PC (MultiFlex: Hercules auto-binds the local GUI; no client IDs required). Slice A / B mappings; purple = config mode; blue = global — details in the manual and the images below.
 
@@ -82,10 +90,12 @@ Works with **SmartSDR or AetherSDR** on the same PC (MultiFlex: Hercules auto-bi
 
 ### It still doesn’t work?
 
-1. Really a **Hercules DJ Control Starlight** USB?
+1. Really a **Hercules DJControl Starlight** USB?
 2. Correct **Flex IP** in Configs / `config1.json`?
 3. **SmartSDR or AetherSDR** started on **this** PC?
 4. Does the console show `Local GUI on this PC: aether` (or `smartsdr`)?
+4a. A **Simulator** tab in the browser means Hercules does not see the Starlight (USB, device name `DJControl Starlight`).
+4b. Send `hercules.log` (next to the EXE, max 5 files kept) with your question.
 5. Did you read the **[manual](https://github.com/dm5xx/xxFlexController/raw/master/public/newmanual.pdf)**?
 6. Still stuck? Email me (see FAQ).
 
@@ -94,6 +104,8 @@ Works with **SmartSDR or AetherSDR** on the same PC (MultiFlex: Hercules auto-bi
 ## Current version
 
 **1.51** (Build in overlay / `public/global.json`) — AetherSDR, auto local GUI bind, browser config editor + Import, soft-start without MIDI/Flex, packaging: `rh.zip` = EXE + `public/`.
+
+Build 2026121601 — Starlight simulator starts automatically without a console (Simulator tab in the browser UI); VFO step by jog turning speed (`Vfo*` in `global.json`), jog ticks no longer dropped; Import also for renamed files and nested fields; `hercules.log` keeps at most 5 files; manual and screenshots updated.
 
 Build 2026121501 — local GUI found automatically via its TCP session to the radio (no `StationName`, no UDP discovery needed); new optional keys `FlexDiscovery`, `GuiClientID`, `GuiProgram`, `SmartSDRClientID`, `AetherSDRClientID` visible in every config.
 
@@ -123,7 +135,7 @@ More ham radio hardware: [HAMPARTS.SHOP](http://hamparts.shop)
 A: Both. Same Flex TCP / MultiFlex path. Hercules follows SmartSDR or AetherSDR on **this PC**. Other network MultiFlex GUIs are ignored.
 
 **Q: Which controllers?**  
-A: Only Hercules DJ Control Starlight USB so far.
+A: Only Hercules DJControl Starlight USB so far.
 
 **Q: Can you support controller xyz?**  
 A: Donate one, or implement it (GPL-3.0) and open a PR.

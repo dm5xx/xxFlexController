@@ -7,6 +7,7 @@
   "scripts": {
     "start": "node app.js",
     "editor": "node configeditor.js",
+    "sim": "node app.js --sim",
     "build:exe": "pkg . --output dist/xxHercules.exe && node scripts/copy-dist-assets.js && node scripts/zip-dist.js",
     "prebuild": "npm run test:hw",
     "build": "node scripts/run-build.js",
@@ -14,7 +15,7 @@
 
     "docs:manual": "python scripts/gen-newmanual-pdf-config.py && npx --yes md-to-pdf public/newmanual.md --config-file public/newmanual.pdf-config.js --basedir public",
     "docs:screens": "node scripts/capture-editor-screens.js",
-    "test": "node --test ./test/flexdominator.test.js ./test/configeditor-api.test.js ./test/bump-overlay-build.test.js ./test/run-build.test.js",
+    "test": "node --test ./test/flexdominator.test.js ./test/configeditor-api.test.js ./test/bump-overlay-build.test.js ./test/run-build.test.js ./test/xxflexradio.test.js ./test/starlightsim.test.js ./test/configmerge.test.js ./test/logrotate.test.js",
     "test:hw": "node --test ./test/hardware.test.js",
     "test:flex": "node --test ./test/flex-live.test.js"
   },

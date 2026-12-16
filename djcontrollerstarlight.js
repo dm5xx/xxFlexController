@@ -72,10 +72,7 @@ class djcontrollerstarlight extends controller {
                 this[this.CurrentLayerName][res].State = msg.value;
 
                 if(this[this.CurrentLayerName][res].Type == "Jog")
-                {
-                    if(this.shouldEmitJog(this[this.CurrentLayerName][res]))
-                        this.handleHardware(this[this.CurrentLayerName][res]);
-                }
+                    this.handleJog(this[this.CurrentLayerName][res], msg.value);
                 else if(this.OldCalledElement.State !== this[this.CurrentLayerName][res].State)
                 {
                     this.handleHardware(this[this.CurrentLayerName][res]);
@@ -86,25 +83,61 @@ class djcontrollerstarlight extends controller {
     }
 
 
-    shouldEmitJog(element)
+    // Jog wheel: every detent sends 1 (clockwise) or 127 (counter-clockwise), ~256 per turn.
+    // CC 9 = turned at the rim, CC 10 = turned while the top is touched (Mixxx Starlight mapping).
+    // No tick is dropped: ticks are summed and sent at most every JogCoolDown ms
+    // (element.Ticks = count, element.State = 1 / 127 = direction, element.Speed = ticks/s).
+    handleJog(element, value)
     {
+        const v = Number(value);
+        if(!(v > 0) || v === 64)
+            return;
+        const dir = v < 64 ? 1 : -1;
+        const now = Date.now();
+
+        // Turning speed per deck over the last 250 ms (CC 9 and CC 10 count together)
+        const deck = String(element.Part || element.Channel);
+        const times = (this.JogTickTimes[deck] || []).filter((t) => now - t < 250);
+        times.push(now);
+        this.JogTickTimes[deck] = times;
+        element.Speed = times.length * 4;
+
+        const id = element.Id;
+        this.JogPending[id] = (this.JogPending[id] || 0) + dir;
+
         let cd = Number(this.Config.JogCoolDown);
-        if(isNaN(cd) || cd <= 0)
-            return true;
+        if(isNaN(cd) || cd < 0)
+            cd = 0;
+        const last = this.JogLastEmitMs[id];
+        if(cd === 0 || last === undefined || (now - last) >= cd)
+            return this.flushJog(element);
+        if(!this.JogTimer[id])
+        {
+            this.JogTimer[id] = setTimeout(() => {
+                this.JogTimer[id] = null;
+                this.flushJog(element);
+            }, cd - (now - last));
+        }
+    }
 
-        let now = Date.now();
-        let id = element.Id;
-        let last = this.JogLastEmitMs[id];
-        if(last !== undefined && (now - last) < cd)
-            return false;
-
-        this.JogLastEmitMs[id] = now;
-        return true;
+    flushJog(element)
+    {
+        const id = element.Id;
+        const n = this.JogPending[id] || 0;
+        this.JogPending[id] = 0;
+        if(n === 0)
+            return;
+        this.JogLastEmitMs[id] = Date.now();
+        element.State = n > 0 ? 1 : 127;
+        element.Ticks = Math.abs(n);
+        this.handleHardware(element);
     }
 
     setElementandLedOff(id)
     {
-        res = this[this.CurrentLayerName].findIndex((elm) => elm.Id == id);
+        let res = this[this.CurrentLayerName].findIndex((elm) => elm.Id == id);
+        if(res < 0)
+            return;
         this[this.CurrentLayerName][res].State = 0;
         this.handleHardware(this[this.CurrentLayerName][res]);
     }

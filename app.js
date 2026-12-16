@@ -52,14 +52,36 @@ if(Global.JsonEditorPort === undefined)
 if(Global.Debug === undefined)
     Global.Debug = false;
 
+// VFO jog speed: ticks/s from which a turn counts as slow / medium / fast, and the step
+// factors (on the slice step) for very slow, slow, medium, fast
+const VFO_DEF = require("./flexdominator.js").VFO_SPEED_DEFAULTS;
+if(Global.VfoSlowTicks === undefined)
+    Global.VfoSlowTicks = VFO_DEF.slow;
+if(Global.VfoMediumTicks === undefined)
+    Global.VfoMediumTicks = VFO_DEF.medium;
+if(Global.VfoFastTicks === undefined)
+    Global.VfoFastTicks = VFO_DEF.fast;
+if(Global.VfoStepFactors === undefined)
+    Global.VfoStepFactors = VFO_DEF.factors.slice();
+
 if(Global.OverlayText === undefined)
     Global.OverlayText = "";
 
 if(Global.OverlayTime === undefined)
     Global.OverlayTime = 4;
 
+// Starlight simulator: used automatically while no real console is connected;
+// --sim forces it even when a Starlight is plugged in (development / tests)
+const forceSimulator = process.argv.includes("--sim");
+
+// Persistent log file next to the exe (hercules.log, rotated) — set "LogFile": false to disable
+if(Global.LogFile === undefined)
+    Global.LogFile = true;
+
 // Capture console for browser terminal (before first log lines)
 require("./consolebridge.js").install();
+if(Global.LogFile)
+    require("./consolebridge.js").enableFileLog(path.join(process.cwd(), "hercules.log"));
 
 if(Global.publicdirnum !== undefined && Global.publicdirnum > 0)
     configdir = configdir+Global.publicdirnum;
@@ -101,6 +123,15 @@ const FlexDominator = require("./flexdominator.js");
 const EventEmitter = require('node:events');
 const xxFlexRadio = require("./xxflexradio.js");
 
+const starlightSim = require("./starlightsim.js");
+if(forceSimulator)
+{
+    require("./controller.js").useBackend(starlightSim.backend);
+    starlightSim.setActive(true);
+}
+else
+    require("./controller.js").enableSimulatorFallback(starlightSim);
+
 if(Config.WindowsMidiName == "DJControl Starlight")
     Controller = require("./djcontrollerstarlight.js");
 else {
@@ -109,6 +140,12 @@ else {
 
 const masterEmitter = new EventEmitter();
 const flexDominator = new FlexDominator(masterEmitter, defaults);
+flexDominator.setVfoSpeed({
+    slow: Global.VfoSlowTicks,
+    medium: Global.VfoMediumTicks,
+    fast: Global.VfoFastTicks,
+    factors: Global.VfoStepFactors
+});
 
 Global.InConfigMode = false;
 Global.Layer = 0;
@@ -154,9 +191,28 @@ catch(err)
     controller = null;
 }
 
+starlightSim.setControllerGetter(() => controller);
+// With the editor on, the simulator is its "Simulator" tab. Without it, serve the simulator
+// standalone on JsonEditorPort (free then) the first time it becomes active.
+if(!Global.JsonEditor)
+{
+    let simServer = null;
+    const startSimServer = () => {
+        if(simServer)
+            return;
+        simServer = starlightSim.start({ port: Global.JsonEditorPort });
+    };
+    if(starlightSim.isActive())
+        startSimServer();
+    else
+        starlightSim.onActiveChange((on) => { if(on) startSimServer(); });
+}
+
+startStallDetector();
+
 if(!xxFlex || !controller || (controller && controller.MidiOk === false))
 {
-    log.warn("Running without full hardware. Edit configs in the browser, then restart with Starlight + Flex/GUI available.");
+    log.warn("Running without full hardware. Edit configs in the browser; a Starlight is picked up automatically when plugged in, restart after changing the Flex settings.");
 }
 
 function withController(fn)
@@ -233,9 +289,15 @@ masterEmitter.on("ce", function (elm)
         setTimeout(() => withController((c) => c.setElementandLedOff(elm.Id)), 500);
 });
 
-masterEmitter.on("ct", function (freq)
+// Center the slice's panadapter on its frequency (pan = stream id from slice status)
+masterEmitter.on("ct", function (freq, pan)
 {
-    withFlex((fx) => fx.fire("display pan s "+ fx.DisplayPan.StreamId + " center="+freq));
+    if(pan === undefined || pan === null || pan === "")
+    {
+        log.debug("center: slice has no panadapter id yet");
+        return;
+    }
+    withFlex((fx) => fx.fire("display pan s "+ pan + " center="+freq));
 });
 
 masterEmitter.on("cptt", function (sl, sli, sta)
@@ -414,4 +476,22 @@ function switchToConfig(nr, elm)
         },3000);
     }, 1000, elm, masterEmitter);
 
+}
+
+// The whole process can freeze: a text selection in the console window (QuickEdit) blocks
+// console output and with it Node, PC standby, heavy load. The radio connection may drop
+// afterwards — log it so the cause is visible.
+function startStallDetector()
+{
+    let last = Date.now();
+    const t = setInterval(() =>
+    {
+        const now = Date.now();
+        const gap = now - last - 1000;
+        last = now;
+        if(gap > 4000)
+            log.warn("Hercules was frozen for "+(gap / 1000).toFixed(1)+" s (text selected in the console window? PC standby?). Click into the console and press Esc if it hangs.");
+    }, 1000);
+    if(t.unref)
+        t.unref();
 }

@@ -2,7 +2,7 @@
 
 ## What this is
 
-Standalone Node app that maps a **Hercules DJ Control Starlight** MIDI controller to a **FlexRadio** via the SmartSDR TCP API. **No Node-RED** (and no Raspberry required). `xxflexradio.js` is inspired by the Stephen Houser Flex JS stack.
+Standalone Node app that maps a **Hercules DJControl Starlight** MIDI controller to a **FlexRadio** via the SmartSDR TCP API. **No Node-RED** (and no Raspberry required). `xxflexradio.js` is inspired by the Stephen Houser Flex JS stack.
 
 GUI peer for MultiFlex can be **SmartSDR or AetherSDR** (same radio TCP; Hercules only does `client bind`).
 
@@ -33,15 +33,30 @@ npm run build:upversion       # alias of build (compat)
 # Product Version is never auto-incremented — only via --version / --set-version
 # End users unzip rh.zip and run xxHercules.exe next to public/ (no "dist" folder in the zip)
 # Docs: public/newmanual.md|pdf  ·  rebuild PDF: npm run docs:manual
+#   non-interactive (agent/CI): append `< /dev/null` — md-to-pdf otherwise waits on stdin forever
 # Config UI: xxHercules.exe --editor
 # Before release: docs/SMOKE.md (manual) + npm test
 ```
+
+# Starlight simulator: starts AUTOMATICALLY when no real Starlight is in the MIDI list
+# (no config key). The browser UI then shows a "Simulator" tab (/sim/ on JsonEditorPort);
+# a real console plugged in later takes over and the tab disappears.
+npm run sim       # node app.js --sim → force the simulator even with a Starlight plugged in
 
 MIDI uses `@julusian/midi` (via `easymidi`); allow its install scripts if npm prompts (`npm install-scripts approve @julusian/midi`).
 
 Logging: `logger.js` — **info/warn/error** always; **debug** only if `Debug: true` in `public/global.json` (MIDI raw, unmapped keys, init chatter). `flexradio-js` `Radio[…]` / Discovery console spam is filtered unless Debug is on; command send/receive dumps stay suppressed even then.
 
 A GUI client (SmartSDR or AetherSDR) should be running; set Flex IP in `public/configN.json` (or use the config editor).
+
+## Connection supervision / gotchas
+
+- `flexradio-js` 1.1.0 emits `disconnected` ('tcp'/'udp'), **never `close`**; reconnect hangs off `disconnected`/tcp (`xxflexradio.js` `connectionLost`). Ping every 5 s, 20 s silence → forced reconnect; on reconnect subs + `client bind` are re-sent, slice state kept.
+- Status `S<handle>|…` carries the handle of the client that **caused** the change. Slice ownership comes from `client_handle` (`sliceOwner`), so VARAC/CAT band changes update the cache; our own echoes are ignored (jog jitter).
+- MIDI watchdog polls `getInputs()` every 3 s and reopens the Starlight. `controller.enableSimulatorFallback(sim)` (app.js default) opens `starlightsim.js` while the real console is missing and switches back when it appears; `useBackend(b)` forces one backend (`--sim`, tests). `starlightsim.setActive` drives the editor's Simulator tab (`/api/sim/status`).
+- Log file `hercules.log` (cwd, rotated at 2 MB, max 5 files `.log`…`.log.4`, oldest deleted) via `consolebridge.enableFileLog`; `LogFile: false` disables.
+- Jog: Starlight sends 1/127 per detent (~256/turn), CC 9 = rim, CC 10 = top touched, note 8 = top touch (Mixxx mapping). `handleJog` sums ticks per `JogCoolDown` (no drops) and measures ticks/s per deck; `flexdominator.vfo` uses `step × factor(speed)` from global.json `Vfo*`.
+- `center` uses the slice's `pan` stream id (`display pan s <pan> center=<MHz>`).
 
 ## MultiFlex with SmartSDR or AetherSDR
 
@@ -63,6 +78,7 @@ A GUI client (SmartSDR or AetherSDR) should be running; set Flex IP in `public/c
 | Button → function mapping | Excel midimap (`MidimapFile`, usually `hercules.xlsx`) |
 | New radio command | `flexdominator.js` (+ map name in Excel) |
 | MIDI / LED behavior | `djcontrollerstarlight.js`, `controller.js` |
+| Console simulator (dev) | `starlightsim.js` |
 | Startup / config mode / layers | `app.js` |
 | GUI bind / MultiFlex discovery | `xxflexradio.js` |
 

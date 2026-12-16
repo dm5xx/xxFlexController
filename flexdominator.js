@@ -1,3 +1,8 @@
+// Jog speed defaults (global.json VfoSlowTicks / VfoMediumTicks / VfoFastTicks / VfoStepFactors).
+// Starlight: ~256 ticks per jog turn. Factors multiply the slice step (radio "step", Step key):
+// with a 10 Hz step -> 10 Hz / 100 Hz / 1 kHz / 5 kHz per tick.
+const VFO_SPEED_DEFAULTS = { slow: 20, medium: 80, fast: 200, factors: [1, 10, 100, 500] };
+
 class flexDominator {
     constructor(masterEmit, defcon) 
     {
@@ -105,20 +110,47 @@ class flexDominator {
         return "slice s "+ this.getRealSlice(sl, flx) + " agc_threshold=" + elm.State;
     }
 
+    // Jog speed levels from global.json: ticks/s thresholds and step factors on the slice step
+    setVfoSpeed(cfg)
+    {
+        const c = cfg || {};
+        const num = (v, d) => (Number.isFinite(Number(v)) && Number(v) >= 0 ? Number(v) : d);
+        const f = Array.isArray(c.factors) ? c.factors.map(Number) : [];
+        const fd = VFO_SPEED_DEFAULTS.factors;
+        this.VfoSpeed = {
+            slow: num(c.slow, VFO_SPEED_DEFAULTS.slow),
+            medium: num(c.medium, VFO_SPEED_DEFAULTS.medium),
+            fast: num(c.fast, VFO_SPEED_DEFAULTS.fast),
+            factors: [0, 1, 2, 3].map((i) => (f[i] > 0 ? f[i] : fd[i]))
+        };
+    }
+
+    // Factor for a turning speed in ticks/s; unknown speed = finest level
+    vfoFactor(speed)
+    {
+        const s = this.VfoSpeed || VFO_SPEED_DEFAULTS;
+        if(!(speed > 0))
+            return s.factors[0];
+        if(speed >= s.fast)
+            return s.factors[3];
+        if(speed >= s.medium)
+            return s.factors[2];
+        if(speed >= s.slow)
+            return s.factors[1];
+        return s.factors[0];
+    }
+
     vfo(elm, flx)
     {
         let sl = this.getRequestedSlice(elm);
+        const slice = flx["Slice"+sl];
+        const dir = (elm.State > 0 && elm.State < 64) ? 1 : -1;
+        const ticks = elm.Ticks > 0 ? elm.Ticks : 1;
+        const hz = slice.step * this.vfoFactor(elm.Speed) * ticks;
 
-        if(elm.State == 1)
-        {
-            flx["Slice"+sl].RF_frequency= flx["Slice"+sl].RF_frequency+flx["Slice"+sl].step*0.000001;
-        }
-        else
-        {
-            flx["Slice"+sl].RF_frequency= flx["Slice"+sl].RF_frequency-flx["Slice"+sl].step*0.000001;
-        }
-        return "slice tune "+  this.getRealSlice(sl, flx) + " " + flx["Slice"+sl].RF_frequency;
-        // flx.RF_frequency
+        // whole Hz, avoids float drift of MHz values
+        slice.RF_frequency = Math.round(slice.RF_frequency * 1e6 + dir * hz) / 1e6;
+        return "slice tune "+  this.getRealSlice(sl, flx) + " " + slice.RF_frequency;
     }
 
     steps(elm, flx)
@@ -228,14 +260,14 @@ class flexDominator {
         let n_bw = this.#getNext(flx["Slice"+sl].panbandwidth, flx.PanBW, null);
         flx["Slice"+sl].panbandwidth = n_bw;
 
-        setTimeout(() => this.Emitter.emit("ct", flx["Slice"+sl].RF_frequency), 1000);
+        setTimeout(() => this.Emitter.emit("ct", flx["Slice"+sl].RF_frequency, flx["Slice"+sl].pan), 1000);
         return "display panf s "+ flx["Slice"+sl].pan + " bandwidth=" + flx["Slice"+sl].panbandwidth;
     }
 
     center(elm, flx)
     {
         let sl = this.getRequestedSlice(elm);
-        this.Emitter.emit("ct", flx["Slice"+sl].RF_frequency);
+        this.Emitter.emit("ct", flx["Slice"+sl].RF_frequency, flx["Slice"+sl].pan);
     }
 
     fadePan(elm, flx)
@@ -451,4 +483,5 @@ class flexDominator {
     }
 }
 
-module.exports = flexDominator; 
+module.exports = flexDominator;
+module.exports.VFO_SPEED_DEFAULTS = VFO_SPEED_DEFAULTS; 

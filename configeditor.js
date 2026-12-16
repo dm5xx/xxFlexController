@@ -8,6 +8,8 @@ const path = require("path");
 const { exec, spawn } = require("child_process");
 const consolebridge = require("./consolebridge.js");
 const crashguard = require("./crashguard.js");
+const configmerge = require("./configmerge.js");
+const starlightsim = require("./starlightsim.js");
 
 const HOST = "127.0.0.1";
 const DEFAULT_PORT = 5555;
@@ -35,12 +37,16 @@ const FIELD_META = {
     FlexDiscovery: { label: "Flex UDP discovery", hint: "Bind UDP 4992 for gui_client_ips (MultiFlex IP filter). Default off — on Win10 can close AetherSDR/SmartSDR if the GUI started first" },
     MidimapFile: { label: "Midimap file", hint: "e.g. hercules.xlsx" },
     WindowsMidiName: { label: "MIDI device name", hint: "As shown by the OS" },
-    JogCoolDown: { label: "Jog cool-down (ms)", hint: "Throttle jog wheel" },
+    JogCoolDown: { label: "Jog send interval (ms)", hint: "Jog ticks are summed and sent at most every N ms (0 = every tick); no tick is lost" },
     GuiClientID: { label: "GUI client ID", hint: "Empty = auto-bind the local SmartSDR/AetherSDR. A value pins that client." },
     GuiProgram: { label: "GUI program", hint: "Empty = either local GUI. Or SmartSDR / AetherSDR if both run on this PC." },
     SmartSDRClientID: { label: "SmartSDR client ID", hint: "Optional allow-list. Empty = not used." },
     AetherSDRClientID: { label: "AetherSDR client ID", hint: "Optional allow-list. Empty = not used." },
     Debug: { label: "Debug logging", hint: "Extra console output (global.json)" },
+    VfoSlowTicks: { label: "VFO jog: slow from (ticks/s)", hint: "Below this = very slow (finest step). ~256 ticks per jog turn" },
+    VfoMediumTicks: { label: "VFO jog: medium from (ticks/s)", hint: "Turning speed from which the medium step is used" },
+    VfoFastTicks: { label: "VFO jog: fast from (ticks/s)", hint: "Turning speed from which the fast step is used" },
+    VfoStepFactors: { label: "VFO jog step factors", hint: "very slow, slow, medium, fast — times the slice step (Step key); 10 Hz step: 1,10,100,500 = 10 Hz/100 Hz/1 kHz/5 kHz" },
     configs: { label: "Configs count", hint: "How many config slots you use" },
     default: { label: "Default config #", hint: "configN loaded at startup" },
     publicdirnum: { label: "Public dir number", hint: "0 = public/, N = publicN/" },
@@ -48,6 +54,7 @@ const FIELD_META = {
     JsonEditorPort: { label: "JSON editor port", hint: "Localhost port (default 5555); restart app after change" },
     OverlayText: { label: "Startup overlay text", hint: "Shown on open; empty = no overlay. Use \\n for new lines" },
     OverlayTime: { label: "Overlay time (s)", hint: "Seconds before overlay closes (default 4; 0 = off)" },
+    LogFile: { label: "Log file", hint: "true = also write hercules.log next to the exe (default true)" },
     CWMakro: { label: "CW macros", hint: "Comma-separated" },
     NotValidModes: { label: "Not valid modes", hint: "Comma-separated mode names" },
     NotValidSteps: { label: "Not valid steps", hint: "Comma-separated numbers" },
@@ -411,6 +418,16 @@ header {
 }
 .tab-panel { display: none; padding-top: 1.15rem; }
 .tab-panel.active { display: block; }
+.menubar button[hidden] { display: none; }
+#simFrame {
+  display: block;
+  width: 100%;
+  height: calc(100vh - 11rem);
+  min-height: 32rem;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #15171c;
+}
 .layout {
   display: grid;
   grid-template-columns: 220px 1fr;
@@ -519,6 +536,27 @@ button.restart:disabled { opacity: 0.5; cursor: default; }
 }
 .toast.ok { color: var(--ok); }
 .toast.err { color: var(--err); }
+dialog#importDlg {
+  background: var(--bg1);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 1.2rem 1.4rem;
+  max-width: 28rem;
+}
+dialog#importDlg::backdrop { background: rgba(0, 0, 0, 0.6); }
+dialog#importDlg p { margin: 0 0 0.8rem; }
+dialog#importDlg select {
+  font: inherit;
+  width: 100%;
+  background: var(--bg2);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 0.45rem 0.6rem;
+  margin-bottom: 1rem;
+}
+dialog#importDlg .actions { justify-content: flex-end; }
 .form { display: grid; gap: 1rem; }
 .field label {
   display: block;
@@ -700,6 +738,7 @@ button.restart:disabled { opacity: 0.5; cursor: default; }
   <nav class="menubar" aria-label="Main">
     <button type="button" class="active" data-tab="terminal" id="tabBtnTerminal">Terminal</button>
     <button type="button" data-tab="configs" id="tabBtnConfigs">Configs</button>
+    <button type="button" data-tab="simulator" id="tabBtnSimulator" hidden title="No Starlight connected — the simulator stands in for it">Simulator</button>
   </nav>
 
   <section class="tab-panel active" id="tabTerminal">
@@ -715,6 +754,10 @@ button.restart:disabled { opacity: 0.5; cursor: default; }
     </div>
   </section>
 
+  <section class="tab-panel" id="tabSimulator">
+    <iframe id="simFrame" title="Starlight simulator"></iframe>
+  </section>
+
   <section class="tab-panel" id="tabConfigs">
     <div class="layout">
       <nav class="nav" id="fileNav" aria-label="Config files">
@@ -726,7 +769,17 @@ button.restart:disabled { opacity: 0.5; cursor: default; }
           <div class="actions">
             <span class="toast" id="toast"></span>
             <input type="file" id="importFile" accept=".json,application/json" hidden>
-            <button type="button" class="ghost" id="btnImport" title="Load an old JSON into the matching config form (Save to write)">Import…</button>
+            <button type="button" class="ghost" id="btnImport" title="Load an old JSON into a config form (Save to write)">Import…</button>
+            <dialog id="importDlg">
+              <form method="dialog">
+                <p id="importDlgText"></p>
+                <select id="importDlgTarget"></select>
+                <div class="actions">
+                  <button type="submit" class="ghost" value="cancel">Cancel</button>
+                  <button type="submit" class="primary" value="ok">Import</button>
+                </div>
+              </form>
+            </dialog>
             <button type="button" class="ghost" id="btnReload" disabled>Reload</button>
             <button type="button" class="primary" id="btnSave" disabled>Save</button>
           </div>
@@ -802,6 +855,7 @@ function setTab(name) {
   });
   el("tabTerminal").classList.toggle("active", name === "terminal");
   el("tabConfigs").classList.toggle("active", name === "configs");
+  el("tabSimulator").classList.toggle("active", name === "simulator");
   if(name === "configs" && !state.configsLoaded) {
     state.configsLoaded = true;
     if(state.files.includes("config1.json")) openFile("config1.json");
@@ -924,23 +978,55 @@ function resolveImportTarget(fileName) {
   return allowed.includes(lower) ? lower : null;
 }
 
-function mergeImportedIntoCurrent(diskData, imported) {
-  const merged = Object.assign({}, diskData);
-  if(!imported || typeof imported !== "object" || Array.isArray(imported))
-    return merged;
-  Object.keys(merged).forEach((key) => {
-    if(Object.prototype.hasOwnProperty.call(imported, key))
-      merged[key] = imported[key];
+/** Best guess for a renamed file ("config1_alt.json" → config1.json), else the open file. */
+function guessImportTarget(fileName) {
+  const lower = String(fileName || "").split(/[/\\\\]/).pop().toLowerCase();
+  const m = lower.match(/global|defaults|config[1-8]/);
+  if(m && state.files.includes(m[0] + ".json")) return m[0] + ".json";
+  return state.files.includes(state.current) ? state.current : state.files[0];
+}
+
+/** Ask which config a file with an unknown name goes into; resolves null on cancel. */
+function askImportTarget(fileName) {
+  return new Promise((resolve) => {
+    const dlg = el("importDlg");
+    const sel = el("importDlgTarget");
+    el("importDlgText").textContent = "Import " + fileName + " into which config?";
+    sel.innerHTML = "";
+    state.files.forEach((name) => {
+      const o = document.createElement("option");
+      o.value = name;
+      o.textContent = name;
+      sel.appendChild(o);
+    });
+    sel.value = guessImportTarget(fileName);
+    dlg.returnValue = "";
+    dlg.addEventListener("close", () => {
+      resolve(dlg.returnValue === "ok" ? sel.value : null);
+    }, { once: true });
+    dlg.showModal();
   });
-  return merged;
+}
+
+${configmerge.coerceImportValue.toString()}
+
+${configmerge.mergeImportedIntoCurrent.toString()}
+
+function importSummary(target, rep) {
+  const parts = ["Imported into " + target + ": " + rep.taken.length + " field(s) taken"];
+  if(rep.converted.length) parts.push("type converted: " + rep.converted.join(", "));
+  if(rep.kept.length) parts.push("not in old file, unchanged: " + rep.kept.join(", "));
+  if(rep.ignored.length) parts.push("no longer exist, ignored: " + rep.ignored.join(", "));
+  if(rep.rejected.length) parts.push("wrong type, kept current value: " + rep.rejected.join(", "));
+  return parts.join(" · ") + " — click Save to write.";
 }
 
 async function importJsonFromFile(file) {
   if(!file) return;
-  const target = resolveImportTarget(file.name);
-  if(!target) {
-    toast("Filename must be global.json, defaults.json, or config1.json…config8.json", "err");
-    return;
+  let target = resolveImportTarget(file.name);
+  if(!target || !state.files.includes(target)) {
+    target = await askImportTarget(file.name);
+    if(!target) return;
   }
   if(!state.files.includes(target)) {
     toast(target + " is not present under public/ — create it first", "err");
@@ -960,14 +1046,44 @@ async function importJsonFromFile(file) {
   state.configsLoaded = true;
   setTab("configs");
   await openFile(target);
-  const merged = mergeImportedIntoCurrent(state.data, imported);
+  // Field types come from the current file on disk, never from the old file
+  const fields = fieldsFromData(state.data);
+  const { data: merged, report } = mergeImportedIntoCurrent(state.data, imported);
   state.data = merged;
-  state.fields = fieldsFromData(merged);
+  state.fields = fields;
   const editor = el("editor");
   editor.className = "";
   editor.innerHTML = "";
   editor.appendChild(renderForm(merged));
-  toast("Imported into " + target + " — click Save to write.", "ok");
+  toast(importSummary(target, report), report.rejected.length ? "err" : "ok");
+}
+
+/** Show the Simulator tab while the app drives the simulator (no real Starlight connected). */
+let simShown = false;
+async function checkSimulator() {
+  if(!el("tabBtnSimulator")) return; // page replaced (restart)
+  let active = false;
+  try {
+    const r = await fetch("/api/sim/status", { cache: "no-store" });
+    if(r.ok) active = !!(await r.json()).active;
+  } catch(e) {
+    return; // app restarting — keep the current state
+  }
+  if(active === simShown) return;
+  simShown = active;
+  el("tabBtnSimulator").hidden = !active;
+  const frame = el("simFrame");
+  if(active) {
+    frame.src = "/sim/";
+  } else {
+    frame.src = "about:blank";
+    if(state.tab === "simulator") setTab("terminal");
+  }
+}
+
+function watchSimulator() {
+  checkSimulator();
+  setInterval(checkSimulator, 3000);
 }
 
 async function save() {
@@ -1079,6 +1195,7 @@ async function init() {
   });
   connectConsole();
   setTab("terminal");
+  watchSimulator();
   showInfoOverlay(meta.overlayText, meta.overlayTime);
 }
 
@@ -1099,7 +1216,7 @@ function resolvePort(opts)
     if(opts && opts.port != null)
     {
         const n = Number(opts.port);
-        if(Number.isFinite(n) && n > 0)
+        if(Number.isFinite(n) && n >= 0) // 0 = any free port (tests)
             return n;
     }
     try
@@ -1144,6 +1261,9 @@ function start(options)
         try
         {
             const url = new URL(req.url || "/", "http://" + HOST + ":" + port);
+            // Starlight simulator (page /sim/, API /api/sim/*) — tab shown while it is active
+            if(await starlightsim.handleRequest(req, res, url))
+                return;
             if(url.pathname.startsWith("/api/"))
                 return await handleApi(req, res, url);
 
