@@ -33,6 +33,7 @@ npm run build:upversion       # alias of build (compat)
 # Product Version is never auto-incremented — only via --version / --set-version
 # End users unzip rh.zip and run xxHercules.exe next to public/ (no "dist" folder in the zip)
 # Docs: public/newmanual.md|pdf  ·  rebuild PDF: npm run docs:manual
+#   build from PowerShell: under Git Bash, GNU tar reads `C:\…` as a remote host and the rh.zip step fails
 #   non-interactive (agent/CI): append `< /dev/null` — md-to-pdf otherwise waits on stdin forever
 # Config UI: xxHercules.exe --editor
 # Before release: docs/SMOKE.md (manual) + npm test
@@ -54,6 +55,7 @@ A GUI client (SmartSDR or AetherSDR) should be running; set Flex IP in `public/c
 - `flexradio-js` 1.1.0 emits `disconnected` ('tcp'/'udp'), **never `close`**; reconnect hangs off `disconnected`/tcp (`xxflexradio.js` `connectionLost`). Ping every 5 s, 20 s silence → forced reconnect; on reconnect subs + `client bind` are re-sent, slice state kept.
 - Status `S<handle>|…` carries the handle of the client that **caused** the change. Slice ownership comes from `client_handle` (`sliceOwner`), so VARAC/CAT band changes update the cache; our own echoes are ignored (jog jitter).
 - MIDI watchdog polls `getInputs()` every 3 s and reopens the Starlight. `controller.enableSimulatorFallback(sim)` (app.js default) opens `starlightsim.js` while the real console is missing and switches back when it appears; `useBackend(b)` forces one backend (`--sim`, tests). `starlightsim.setActive` drives the editor's Simulator tab (`/api/sim/status`).
+- Never poll `easymidi.getInputs()`: it creates a new RtMidi input per call, and with zero MIDI devices WinMM prints `MidiInWinMM::initialize: no MIDI input devices…` to native stderr each time. `controller.js` `listRealInputs()` keeps one `@julusian/midi` input and calls `getPortCount()` (re-queries `midiInGetNumDevs()`).
 - Log file `hercules.log` (cwd, rotated at 2 MB, max 5 files `.log`…`.log.4`, oldest deleted) via `consolebridge.enableFileLog`; `LogFile: false` disables.
 - Jog: Starlight sends 1/127 per detent (~256/turn), CC 9 = rim, CC 10 = top touched, note 8 = top touch (Mixxx mapping). `handleJog` sums ticks per `JogCoolDown` (no drops) and measures ticks/s per deck; `flexdominator.vfo` uses `step × factor(speed)` from global.json `Vfo*`.
 - `center` uses the slice's `pan` stream id (`display pan s <pan> center=<MHz>`).

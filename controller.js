@@ -11,6 +11,31 @@ const deviceElement = require("./deviceelement.js");
 const readXlsxFile = require('read-excel-file/node');
 const log = require("./logger.js");
 
+// easymidi.getInputs() builds a new RtMidi input on every call; with no MIDI device at all
+// RtMidi's WinMM initialize() then prints "MidiInWinMM::initialize: no MIDI input devices
+// currently available." to stderr (native, not filterable) — every 3 s from the watchdog.
+// One long-lived probe avoids that: getPortCount() re-queries midiInGetNumDevs() each call.
+let midiProbe = null;
+function listRealInputs()
+{
+    if(!midiProbe)
+    {
+        try { midiProbe = new (require('@julusian/midi').input)(); }
+        catch(e) { return easymidi.getInputs(); }
+    }
+    let inputs = [];
+    let n = midiProbe.getPortCount();
+    for(let i = 0; i < n; i++)
+    {
+        // same duplicate numbering as easymidi.getInputs()
+        let name = midiProbe.getPortName(i), numbered = name, counter = 0;
+        while(inputs.includes(numbered))
+            numbered = name + (++counter);
+        inputs.push(numbered);
+    }
+    return inputs;
+}
+
 class controller {
     constructor(config, masteremit, publicdirname) // config.WindowsMidiName, config.MidimapFile
     {
@@ -86,7 +111,8 @@ class controller {
     {
         try
         {
-            let inputs = (backend || midiBackend).getInputs() || [];
+            let b = backend || midiBackend;
+            let inputs = (b === easymidi ? listRealInputs() : b.getInputs()) || [];
             return inputs.indexOf(this.Config.WindowsMidiName) >= 0;
         }
         catch(e)

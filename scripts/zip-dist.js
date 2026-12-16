@@ -16,7 +16,8 @@ if(!fs.existsSync(dist))
     process.exit(1);
 }
 
-const entries = fs.readdirSync(dist);
+// skip runtime logs (hercules.log*) left in dist/ by a test run of the exe
+const entries = fs.readdirSync(dist).filter((n) => !/\.log(\.\d+)?$/i.test(n));
 if(entries.length === 0)
 {
     console.error("dist/ is empty");
