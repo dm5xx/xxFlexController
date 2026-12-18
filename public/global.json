@@ -4,16 +4,16 @@
     "publicdirnum": 0,
     "JsonEditor": true,
     "JsonEditorPort": 5555,
-    "OverlayText": "D4C presents... Hercules for Flex 6/8xxx SDR Version 1.51 Build 2026121602 - a DM5XX project",
+    "OverlayText": "D4C presents... Hercules for Flex 6/8xxx SDR Version 1.51 Build 2026121801 - a DM5XX project",
     "OverlayTime": 4,
     "Debug": false,
-    "VfoSlowTicks": 20,
-    "VfoMediumTicks": 80,
-    "VfoFastTicks": 200,
+    "VfoSlowTicks": 2,
+    "VfoMediumTicks": 5,
+    "VfoFastTicks": 10,
     "VfoStepFactors": [
         1,
-        10,
-        100,
-        500
+        2,
+        5,
+        10
     ]
 }
